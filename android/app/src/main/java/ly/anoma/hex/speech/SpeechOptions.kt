@@ -2,9 +2,11 @@ package ly.anoma.hex.speech
 
 import android.app.LocaleManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Resources
 import android.os.Build
 import java.util.Locale
+import ly.anoma.hex.preferences.PortableStore
 import ly.anoma.hex.typing.TypingPreferences
 
 internal enum class Style { Polished, Casual, Notes, Verbatim }
@@ -171,18 +173,28 @@ internal fun forcedSpellings(terms: List<String>, learned: List<DictationFix>, l
     if (!learning || translated) terms else terms + DictationFixes.spellings(learned)
 internal class SpeechPreferences(private val context: Context) {
     private val prefs = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
+    private val portable = PortableStore.get(context)
+    private fun portableBoolean(key: String, default: Boolean): Boolean = portable.boolean("speech", prefs, key, default)
+    private fun portableString(key: String): String? = portable.string("speech", prefs, key, null)
+    private fun portableEdit(key: String, write: (SharedPreferences.Editor) -> Unit) =
+        portable.edit("speech", prefs, key, write)
+
     private val fixes by lazy { DictationFixStore(context) }
     var style: Style
-        get() = Style.entries.firstOrNull { it.name == prefs.getString("style", null) } ?: Style.Polished
-        set(value) { prefs.edit().putString("style", value.name).apply() }
+        get() {
+            val stored = portableString("style")
+            return Style.entries.firstOrNull { it.name == stored } ?: Style.Polished
+        }
+        set(value) { portableEdit("style") { it.putString("style", value.name) } }
     // Null means Automatic; never save the resolved locale over that choice. A language picked by hand is also kept as
     // "picked": Labs › Automatic listens for the language counts it once Automatic is chosen again.
     var language: DictationLanguage?
-        get() = DictationLanguage.matching(prefs.getString("spoken", null))
+        get() = DictationLanguage.matching(portableString("spoken"))
         set(value) {
-            val edit = prefs.edit().putString("spoken", value?.code)
-            if (value != null) edit.putString("picked", value.code)
-            edit.apply()
+            portableEdit("spoken") { edit ->
+                edit.putString("spoken", value?.code)
+                if (value != null) edit.putString("picked", value.code)
+            }
         }
     /** Labs › Keyboard › Recent languages first: the languages last picked by hand in the Hex menu, newest first.
      * Only language codes; recorded only while the lab is on and kept while it is off. */
@@ -204,8 +216,8 @@ internal class SpeechPreferences(private val context: Context) {
             .copy(listensAmong = candidates.takeIf { it.size > 1 } ?: emptyList())
     // Labs › Automatic listens for the language, on by default unless Faster English dictation is on.
     var listenForLanguage: Boolean
-        get() = prefs.getBoolean("listenForLanguage", !fastEnglish)
-        set(value) { prefs.edit().putBoolean("listenForLanguage", value).apply() }
+        get() = portableBoolean("listenForLanguage", !fastEnglish)
+        set(value) { portableEdit("listenForLanguage") { it.putBoolean("listenForLanguage", value) } }
     /** What Automatic chooses among, whether or not it is the language chosen now: [automaticLanguage] alone with the
      * lab off. */
     val automaticCandidates: List<DictationLanguage>
@@ -219,27 +231,27 @@ internal class SpeechPreferences(private val context: Context) {
     // Clean up what I say: on by default, as on Desktop and iPhone; off where the language has no
     // rules (SpokenCleanup.supports), which Settings says rather than a switch reading On.
     var clean: Boolean
-        get() = prefs.getBoolean("clean", true)
-        set(value) { prefs.edit().putBoolean("clean", value).apply() }
+        get() = portableBoolean("clean", true)
+        set(value) { portableEdit("clean") { it.putBoolean("clean", value) } }
     var translation: Boolean
         get() = prefs.getBoolean("translation", false)
         set(value) { prefs.edit().putBoolean("translation", value).apply() }
     // Settings › Dictation › Lowercase: everything dictation writes, after the style.
     var lowercase: Boolean
-        get() = prefs.getBoolean("lowercase", false)
-        set(value) { prefs.edit().putBoolean("lowercase", value).apply() }
+        get() = portableBoolean("lowercase", false)
+        set(value) { portableEdit("lowercase") { it.putBoolean("lowercase", value) } }
     // Off, no line ends with a full stop; "?" and "!" stay.
     var endWithPeriod: Boolean
-        get() = prefs.getBoolean("endWithPeriod", true)
-        set(value) { prefs.edit().putBoolean("endWithPeriod", value).apply() }
+        get() = portableBoolean("endWithPeriod", true)
+        set(value) { portableEdit("endWithPeriod") { it.putBoolean("endWithPeriod", value) } }
     // Say "first, second" or "bullet" for a list (English and Spanish).
     var formatLists: Boolean
-        get() = prefs.getBoolean("formatLists", true)
-        set(value) { prefs.edit().putBoolean("formatLists", value).apply() }
+        get() = portableBoolean("formatLists", true)
+        set(value) { portableEdit("formatLists") { it.putBoolean("formatLists", value) } }
     // Say "comma" or "question mark" for the mark.
     var spokenPunctuation: Boolean
-        get() = prefs.getBoolean("spokenPunctuation", true)
-        set(value) { prefs.edit().putBoolean("spokenPunctuation", value).apply() }
+        get() = portableBoolean("spokenPunctuation", true)
+        set(value) { portableEdit("spokenPunctuation") { it.putBoolean("spokenPunctuation", value) } }
     // Custom vocabulary: names and terms spelled your way, kept even while the switch is off.
     var customVocabulary: Boolean
         get() = prefs.getBoolean("customVocabulary", false)
@@ -266,8 +278,8 @@ internal class SpeechPreferences(private val context: Context) {
         set(value) { prefs.edit().putBoolean("pickModel", value).apply() }
     // Labs › Learn from my fixes: learn from dictation edits and apply what was learned, off by default.
     var learnFixes: Boolean
-        get() = prefs.getBoolean("learnFixes", false)
-        set(value) { prefs.edit().putBoolean("learnFixes", value).apply() }
+        get() = portableBoolean("learnFixes", false)
+        set(value) { portableEdit("learnFixes") { it.putBoolean("learnFixes", value) } }
     // Labs › Signature: the line added to each keyboard dictation, off by default.
     var signature: Boolean
         get() = prefs.getBoolean("signature", false)

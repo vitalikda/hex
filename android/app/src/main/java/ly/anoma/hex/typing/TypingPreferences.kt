@@ -14,57 +14,79 @@ import ly.anoma.hex.keyboard.KeyVibration
 import ly.anoma.hex.keyboard.KeyboardHeight
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.HoldSpace
+import ly.anoma.hex.preferences.PortableStore
 import ly.anoma.hex.speech.Spoken
 
-internal class TypingPreferences(private val prefs: SharedPreferences) {
-    constructor(context: Context) : this(context.getSharedPreferences("typing", Context.MODE_PRIVATE))
+internal class TypingPreferences(
+    private val prefs: SharedPreferences,
+    private val portable: PortableStore? = null,
+) {
+    constructor(context: Context) : this(context.getSharedPreferences("typing", Context.MODE_PRIVATE), PortableStore.get(context))
+
+    private fun portableString(key: String, default: String?): String? =
+        if (portable == null) prefs.getString(key, default) else portable.string("typing", prefs, key, default)
+
+    private fun portableBoolean(key: String, default: Boolean): Boolean =
+        portable?.boolean("typing", prefs, key, default) ?: prefs.getBoolean(key, default)
+
+    private fun portableInt(key: String, default: Int): Int =
+        portable?.int("typing", prefs, key, default) ?: prefs.getInt(key, default)
+
+    private fun portableEdit(key: String, write: (SharedPreferences.Editor) -> Unit) {
+        if (portable == null) prefs.edit().also(write).apply() else portable.edit("typing", prefs, key, write)
+    }
+
+    var preferenceTransfer: Boolean
+        get() = prefs.getBoolean("preferenceTransfer", false)
+        set(value) { prefs.edit().putBoolean("preferenceTransfer", value).apply() }
+
     var layout: Spoken?
-        get() = Spoken.matching(prefs.getString(LAYOUT, null))
-        set(value) { prefs.edit().putString(LAYOUT, value?.layoutCode).apply() }
+        get() = Spoken.matching(portableString(LAYOUT, null))
+        set(value) { portableEdit(LAYOUT) { it.putString(LAYOUT, value?.layoutCode) } }
     /** Settings › Keyboard › Auto-capitalisation: shift comes on where the field asks for a capital. On by default. */
     var autoCapitalize: Boolean
-        get() = prefs.getBoolean("autoCapitalize", true)
-        set(value) { prefs.edit().putBoolean("autoCapitalize", value).apply() }
+        get() = portableBoolean("autoCapitalize", true)
+        set(value) { portableEdit("autoCapitalize") { it.putBoolean("autoCapitalize", value) } }
     var autocorrect: Boolean
-        get() = prefs.getBoolean("autocorrect", true)
-        set(value) { prefs.edit().putBoolean("autocorrect", value).apply() }
+        get() = portableBoolean("autocorrect", true)
+        set(value) { portableEdit("autocorrect") { it.putBoolean("autocorrect", value) } }
     var suggestSwearWords: Boolean
-        get() = prefs.getBoolean(SUGGEST_SWEAR_WORDS, false)
-        set(value) { prefs.edit().putBoolean(SUGGEST_SWEAR_WORDS, value).apply() }
+        get() = portableBoolean(SUGGEST_SWEAR_WORDS, false)
+        set(value) { portableEdit(SUGGEST_SWEAR_WORDS) { it.putBoolean(SUGGEST_SWEAR_WORDS, value) } }
     var spatial: Boolean
-        get() = prefs.getBoolean("spatial", true)
-        set(value) { prefs.edit().putBoolean("spatial", value).apply() }
+        get() = portableBoolean("spatial", true)
+        set(value) { portableEdit("spatial") { it.putBoolean("spatial", value) } }
     /** Keyboard › Swipe typing: slide through a word's letters to type it. On by default, as on iPhone and Gboard. */
     var swipe: Boolean
-        get() = prefs.getBoolean("swipe", true)
-        set(value) { prefs.edit().putBoolean("swipe", value).apply() }
+        get() = portableBoolean("swipe", true)
+        set(value) { portableEdit("swipe") { it.putBoolean("swipe", value) } }
     var popups: Boolean
-        get() = prefs.getBoolean("popups", true)
-        set(value) { prefs.edit().putBoolean("popups", value).apply() }
+        get() = portableBoolean("popups", true)
+        set(value) { portableEdit("popups") { it.putBoolean("popups", value) } }
     var haptics: Boolean
-        get() = prefs.getBoolean("haptics", true)
-        set(value) { prefs.edit().putBoolean("haptics", value).apply() }
+        get() = portableBoolean("haptics", true)
+        set(value) { portableEdit("haptics") { it.putBoolean("haptics", value) } }
     /** Labs › Keyboard › Symbols on letter keys: a held second or third row key offers its symbol first. */
     var letterSymbols: Boolean
-        get() = prefs.getBoolean("letterSymbols", false)
-        set(value) { prefs.edit().putBoolean("letterSymbols", value).apply() }
+        get() = portableBoolean("letterSymbols", false)
+        set(value) { portableEdit("letterSymbols") { it.putBoolean("letterSymbols", value) } }
     /** Labs › Keyboard › Number row: the digits above the letters. Off by default. */
     var numberRow: Boolean
-        get() = prefs.getBoolean(NUMBER_ROW, false)
-        set(value) { prefs.edit().putBoolean(NUMBER_ROW, value).apply() }
+        get() = portableBoolean(NUMBER_ROW, false)
+        set(value) { portableEdit(NUMBER_ROW) { it.putBoolean(NUMBER_ROW, value) } }
     /** Labs › Keyboard › Local currency: the phone's own currency on the ?123 page and d's held symbol
      * instead of $. Off by default. */
     var localCurrency: Boolean
-        get() = prefs.getBoolean(LOCAL_CURRENCY, false)
-        set(value) { prefs.edit().putBoolean(LOCAL_CURRENCY, value).apply() }
+        get() = portableBoolean(LOCAL_CURRENCY, false)
+        set(value) { portableEdit(LOCAL_CURRENCY) { it.putBoolean(LOCAL_CURRENCY, value) } }
     /** Labs › Keyboard › Emoji suggestions: the word being typed's emoji in the strip, off by default. */
     var emojiSuggestions: Boolean
-        get() = prefs.getBoolean(EMOJI_SUGGESTIONS, false)
-        set(value) { prefs.edit().putBoolean(EMOJI_SUGGESTIONS, value).apply() }
+        get() = portableBoolean(EMOJI_SUGGESTIONS, false)
+        set(value) { portableEdit(EMOJI_SUGGESTIONS) { it.putBoolean(EMOJI_SUGGESTIONS, value) } }
     /** Labs › Keyboard › Emoji search: a search bar atop the emoji panel, the keys typing into it. Off by default. */
     var emojiSearch: Boolean
-        get() = prefs.getBoolean(EMOJI_SEARCH, false)
-        set(value) { prefs.edit().putBoolean(EMOJI_SEARCH, value).apply() }
+        get() = portableBoolean(EMOJI_SEARCH, false)
+        set(value) { portableEdit(EMOJI_SEARCH) { it.putBoolean(EMOJI_SEARCH, value) } }
     /** Labs › Keyboard › Emoji favourites: a row above the picker's grid with the emoji you pin, then the ones you use
      * most. Off by default. */
     var emojiFavourites: Boolean
@@ -77,8 +99,8 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         set(value) { prefs.edit().putString(PINNED_EMOJI, value.joinToString(",")).apply() }
     /** Labs › Keyboard › Keyboard tools: emoji, paste, settings and undo in the strip, off by default. */
     var keyboardTools: Boolean
-        get() = prefs.getBoolean(KEYBOARD_TOOLS, false)
-        set(value) { prefs.edit().putBoolean(KEYBOARD_TOOLS, value).apply() }
+        get() = portableBoolean(KEYBOARD_TOOLS, false)
+        set(value) { portableEdit(KEYBOARD_TOOLS) { it.putBoolean(KEYBOARD_TOOLS, value) } }
     /** Labs › Keyboard › Keyboard tools between words: with Keyboard tools on, the tools take the strip's line after a
      * sentence ends, and a key at the strip's start swaps next words for them ([ly.anoma.hex.keyboard.KeyboardTools],
      * #3235). Off by default. */
@@ -88,36 +110,36 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     /** Labs › Keyboard › Smart quotes: typographic ’ ‘ “ ” for the quote keys, suggestions and
      * dictation, off by default. */
     var smartQuotes: Boolean
-        get() = prefs.getBoolean(SMART_QUOTES, false)
-        set(value) { prefs.edit().putBoolean(SMART_QUOTES, value).apply() }
+        get() = portableBoolean(SMART_QUOTES, false)
+        set(value) { portableEdit(SMART_QUOTES) { it.putBoolean(SMART_QUOTES, value) } }
     /** Labs › Keyboard › Capitalize selected text. Off by default. */
     var capitalizeSelectedText: Boolean
-        get() = prefs.getBoolean("capitalizeSelectedText", false)
-        set(value) { prefs.edit().putBoolean("capitalizeSelectedText", value).apply() }
+        get() = portableBoolean("capitalizeSelectedText", false)
+        set(value) { portableEdit("capitalizeSelectedText") { it.putBoolean("capitalizeSelectedText", value) } }
     /** Labs › Keyboard › Letter-hold editing shortcuts. Off by default. */
     var letterHoldEditing: Boolean
-        get() = prefs.getBoolean(LETTER_HOLD_EDITING, false)
-        set(value) { prefs.edit().putBoolean(LETTER_HOLD_EDITING, value).apply() }
+        get() = portableBoolean(LETTER_HOLD_EDITING, false)
+        set(value) { portableEdit(LETTER_HOLD_EDITING) { it.putBoolean(LETTER_HOLD_EDITING, value) } }
     /** Labs › Keyboard › Delete swiped words letter by letter: delete right after a swipe removes one letter
      * instead of taking the word back, as iPhone Hex's experiment (#2323). Off by default. */
     var swipeDeleteLetters: Boolean
-        get() = prefs.getBoolean(SWIPE_DELETE_LETTERS, false)
-        set(value) { prefs.edit().putBoolean(SWIPE_DELETE_LETTERS, value).apply() }
+        get() = portableBoolean(SWIPE_DELETE_LETTERS, false)
+        set(value) { portableEdit(SWIPE_DELETE_LETTERS) { it.putBoolean(SWIPE_DELETE_LETTERS, value) } }
     /** Labs › Keyboard › Delete words when held: a held Delete removes whole words, slowly at first and faster the
      * longer it is held ([ly.anoma.hex.keyboard.HeldDeleteWords]), as SwiftKey's does (#3007). Off by default. */
     var deleteWords: Boolean
-        get() = prefs.getBoolean(DELETE_WORDS, false)
-        set(value) { prefs.edit().putBoolean(DELETE_WORDS, value).apply() }
+        get() = portableBoolean(DELETE_WORDS, false)
+        set(value) { portableEdit(DELETE_WORDS) { it.putBoolean(DELETE_WORDS, value) } }
     /** Labs › Keyboard › Delete words when held › Initial delay: the gap after the first word, in ms (#3032). Kept
      * while the lab is off. */
     var deleteWordsDelay: Int
-        get() = HeldDeleteWords.clampDelay(prefs.getInt(DELETE_WORDS_DELAY, HeldDeleteWords.FIRST_GAP))
-        set(value) { prefs.edit().putInt(DELETE_WORDS_DELAY, HeldDeleteWords.clampDelay(value)).apply() }
+        get() = HeldDeleteWords.clampDelay(portableInt(DELETE_WORDS_DELAY, HeldDeleteWords.FIRST_GAP))
+        set(value) { portableEdit(DELETE_WORDS_DELAY) { it.putInt(DELETE_WORDS_DELAY, HeldDeleteWords.clampDelay(value)) } }
     /** Labs › Keyboard › Delete words when held › Acceleration: how much shorter each next gap is, in % (#3032). Kept
      * while the lab is off. */
     var deleteWordsSpeedup: Int
-        get() = HeldDeleteWords.clampSpeedup(prefs.getInt(DELETE_WORDS_SPEEDUP, HeldDeleteWords.SPEEDUP))
-        set(value) { prefs.edit().putInt(DELETE_WORDS_SPEEDUP, HeldDeleteWords.clampSpeedup(value)).apply() }
+        get() = HeldDeleteWords.clampSpeedup(portableInt(DELETE_WORDS_SPEEDUP, HeldDeleteWords.SPEEDUP))
+        set(value) { portableEdit(DELETE_WORDS_SPEEDUP) { it.putInt(DELETE_WORDS_SPEEDUP, HeldDeleteWords.clampSpeedup(value)) } }
     /** Labs › Keyboard › Hold space to move the cursor (#2963), read as [holdSpace]'s choice while none was made, so
      * someone who turned it on keeps the trackpad. The choice below has its row now. */
     private val legacyHoldSpaceCursor: Boolean
@@ -125,25 +147,28 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     /** Labs › Keyboard › Arabic layout: العربية's keys join Keyboard › Keyboard layout (Arabic types as tapped, with
      * no typing model, as Русский does). Off by default; the chosen layout is kept while it is off. */
     var arabicLayout: Boolean
-        get() = prefs.getBoolean(ARABIC_LAYOUT, false)
-        set(value) { prefs.edit().putBoolean(ARABIC_LAYOUT, value).apply() }
+        get() = portableBoolean(ARABIC_LAYOUT, false)
+        set(value) { portableEdit(ARABIC_LAYOUT) { it.putBoolean(ARABIC_LAYOUT, value) } }
     /** Labs › Keyboard › Korean layout: 한국어's 두벌식 keys join Keyboard › Keyboard layout, their jamo composed into
      * syllables as typed, with no typing model. Off by default; the chosen layout is kept while it is off. */
     var koreanLayout: Boolean
-        get() = prefs.getBoolean(KOREAN_LAYOUT, false)
-        set(value) { prefs.edit().putBoolean(KOREAN_LAYOUT, value).apply() }
+        get() = portableBoolean(KOREAN_LAYOUT, false)
+        set(value) { portableEdit(KOREAN_LAYOUT) { it.putBoolean(KOREAN_LAYOUT, value) } }
     /** The layout pinned in Keyboard › Keyboard layout, unless it is a Labs one whose switch is off: it stays saved,
      * so turning the lab back on restores it. */
     val pinnedLayout: Spoken?
         get() = layout?.takeIf { it in Spoken.available(arabicLayout, koreanLayout) }
     /** Ordered quick layouts are retained while the space-swipe lab is off. */
     var quickLayoutSwipe: Boolean
-        get() = prefs.getBoolean(QUICK_LAYOUT_SWIPE, false)
-        set(value) { prefs.edit().putBoolean(QUICK_LAYOUT_SWIPE, value).apply() }
+        get() = portableBoolean(QUICK_LAYOUT_SWIPE, false)
+        set(value) { portableEdit(QUICK_LAYOUT_SWIPE) { it.putBoolean(QUICK_LAYOUT_SWIPE, value) } }
     var quickLayouts: List<Spoken>
-        get() = prefs.getString(QUICK_LAYOUTS, "en,ru").orEmpty().split(",")
+        get() = portableString(QUICK_LAYOUTS, "en,ru").orEmpty().split(",")
             .mapNotNull { Spoken.matching(it) }.distinct().take(4)
-        set(value) { prefs.edit().putString(QUICK_LAYOUTS, value.distinct().take(4).joinToString(",") { it.layoutCode }).apply() }
+        set(value) {
+            val codes = value.distinct().take(4).joinToString(",") { it.layoutCode }
+            portableEdit(QUICK_LAYOUTS) { it.putString(QUICK_LAYOUTS, codes) }
+        }
     val availableQuickLayouts: List<Spoken>
         get() = quickLayouts.filter { it in Spoken.available(arabicLayout, koreanLayout) }
     val quickLayoutEnabled: Boolean get() = quickLayoutSwipe && availableQuickLayouts.size >= 2
@@ -169,19 +194,19 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     /** Labs › Keyboard › Punctuation after autocorrect: a clause mark typed right after an autocorrection or a text
      * replacement on space takes the space it typed, as one does after a pick (#2813). Off by default. */
     var marksTakeFixSpace: Boolean
-        get() = prefs.getBoolean(MARKS_TAKE_FIX_SPACE, false)
-        set(value) { prefs.edit().putBoolean(MARKS_TAKE_FIX_SPACE, value).apply() }
+        get() = portableBoolean(MARKS_TAKE_FIX_SPACE, false)
+        set(value) { portableEdit(MARKS_TAKE_FIX_SPACE) { it.putBoolean(MARKS_TAKE_FIX_SPACE, value) } }
     /** Labs › Keyboard › Space after punctuation: outside URL fields, a clause mark that takes a pick's space (or, with
      * Punctuation after autocorrect, a fix's) puts it back after itself ("here", ",", gives "here, "), and a space typed
      * straight after is swallowed as one after a pick is (#3000). Off by default. */
     var marksKeepSpace: Boolean
-        get() = prefs.getBoolean(MARKS_KEEP_SPACE, false)
-        set(value) { prefs.edit().putBoolean(MARKS_KEEP_SPACE, value).apply() }
+        get() = portableBoolean(MARKS_KEEP_SPACE, false)
+        set(value) { portableEdit(MARKS_KEEP_SPACE) { it.putBoolean(MARKS_KEEP_SPACE, value) } }
     /** Labs › Keyboard › Click when a hold opens: with Haptics on, a held key plays a key press's click the moment its
      * symbols or accents open (#3006). Off by default. */
     var holdClick: Boolean
-        get() = prefs.getBoolean(HOLD_CLICK, false)
-        set(value) { prefs.edit().putBoolean(HOLD_CLICK, value).apply() }
+        get() = portableBoolean(HOLD_CLICK, false)
+        set(value) { portableEdit(HOLD_CLICK) { it.putBoolean(HOLD_CLICK, value) } }
     /** Labs › Keyboard › Tick while sliding: with Haptics on, a space bar slide (or the Hold space trackpad) ticks for
      * each character the cursor moves, and a Delete slide for each word its selection gains or loses (#3453). Off by default. */
     var slideTicks: Boolean
@@ -190,19 +215,19 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     /** Labs › Keyboard › Closing quotes take the space: a " or ” typed while a quote is open in the paragraph takes
      * the space before it, however it got there (#3001). Off by default. */
     var closingQuoteTakesSpace: Boolean
-        get() = prefs.getBoolean(CLOSING_QUOTE_TAKES_SPACE, false)
-        set(value) { prefs.edit().putBoolean(CLOSING_QUOTE_TAKES_SPACE, value).apply() }
+        get() = portableBoolean(CLOSING_QUOTE_TAKES_SPACE, false)
+        set(value) { portableEdit(CLOSING_QUOTE_TAKES_SPACE) { it.putBoolean(CLOSING_QUOTE_TAKES_SPACE, value) } }
     /** Labs › Keyboard › SwiftKey layout: Microsoft SwiftKey's held letter symbols, bottom row (emoji before the
      * comma), one-row held period with flicks, a held comma that dictates, and its 123 and {&= pages (#3021). Off by
      * default. */
     var swiftKeyLayout: Boolean
-        get() = prefs.getBoolean(SWIFTKEY_LAYOUT, false)
-        set(value) { prefs.edit().putBoolean(SWIFTKEY_LAYOUT, value).apply() }
+        get() = portableBoolean(SWIFTKEY_LAYOUT, false)
+        set(value) { portableEdit(SWIFTKEY_LAYOUT) { it.putBoolean(SWIFTKEY_LAYOUT, value) } }
     /** Labs › Keyboard › Compact German layout: German QWERTZ without the ü, ö and ä keys, which a, o and u hold
      * first instead (#3039). Off by default. */
     var compactGerman: Boolean
-        get() = prefs.getBoolean(COMPACT_GERMAN, false)
-        set(value) { prefs.edit().putBoolean(COMPACT_GERMAN, value).apply() }
+        get() = portableBoolean(COMPACT_GERMAN, false)
+        set(value) { portableEdit(COMPACT_GERMAN) { it.putBoolean(COMPACT_GERMAN, value) } }
     /** Labs › Keyboard › Hungarian QWERTY layout: Magyar's letters on QWERTY (iPhone Hex's "QWERTY – Magyar") instead of
      * the standard Hungarian QWERTZ, with the same held accents. Off by default. */
     var hungarianQwerty: Boolean
@@ -211,13 +236,13 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     /** Labs › Keyboard › Learn new words: a spelling no dictionary knows that you keep as typed (its chip tapped over a
      * correction, or the correction undone) joins Android's personal dictionary ([LearnedWords], #3020). Off by default. */
     var learnWords: Boolean
-        get() = prefs.getBoolean(LEARN_WORDS, false)
-        set(value) { prefs.edit().putBoolean(LEARN_WORDS, value).apply() }
+        get() = portableBoolean(LEARN_WORDS, false)
+        set(value) { portableEdit(LEARN_WORDS) { it.putBoolean(LEARN_WORDS, value) } }
     /** Labs › Keyboard › Adaptive touch: the decoder reads taps with your own key centres once it has learned them
      * ([AdaptiveTouch], kept by [AdaptiveTouchStore]). Off by default. */
     var adaptiveTouch: Boolean
-        get() = prefs.getBoolean(ADAPTIVE_TOUCH, false)
-        set(value) { prefs.edit().putBoolean(ADAPTIVE_TOUCH, value).apply() }
+        get() = portableBoolean(ADAPTIVE_TOUCH, false)
+        set(value) { portableEdit(ADAPTIVE_TOUCH) { it.putBoolean(ADAPTIVE_TOUCH, value) } }
     /** Labs › Keyboard › Looser fast taps: a tap that comes quickly after the last key is read with a wider spread
      * ([FastTaps], #3232). Off by default. */
     var fastTaps: Boolean
@@ -269,8 +294,8 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
      * cursor, and a press that types its space, are unchanged. Change language until another is chosen, which is the
      * lab off; the older Hold space to move the cursor switch (on: Move the cursor) stands while none was. */
     var holdSpace: HoldSpace
-        get() = HoldSpace.of(prefs.getString(HOLD_SPACE, null), legacyHoldSpaceCursor)
-        set(value) { prefs.edit().putString(HOLD_SPACE, value.key).apply() }
+        get() = HoldSpace.of(portableString(HOLD_SPACE, null), legacyHoldSpaceCursor)
+        set(value) { portableEdit(HOLD_SPACE) { it.putString(HOLD_SPACE, value.key) } }
     /** Labs › Keyboard › Volume in the Hex menu: a Volume row that opens Android's own volume panel (#2868).
      * Off by default. */
     var volumeInMenu: Boolean
@@ -330,8 +355,8 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         set(value) { prefs.edit().putBoolean(VOICE_BAR_FIRST, value).apply() }
     /** Settings › Keyboard › Height: Normal until another step is chosen. */
     var height: KeyboardHeight
-        get() = KeyboardHeight.of(prefs.getString(HEIGHT, null))
-        set(value) { prefs.edit().putString(HEIGHT, value.key).apply() }
+        get() = KeyboardHeight.of(portableString(HEIGHT, null))
+        set(value) { portableEdit(HEIGHT) { it.putString(HEIGHT, value.key) } }
     /** Labs › Keyboard › Custom height: the rows at [customHeightPercent] of Normal's step instead of [height]'s (#4077).
      * Off by default. */
     var customHeight: Boolean
@@ -346,13 +371,13 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     val heightShare: Float get() = if (customHeight) customHeightPercent / 100f else height.share
     /** Labs › Keyboard › Hold delay: Default (today's timing) until another step is chosen. */
     var holdDelay: HoldDelay
-        get() = HoldDelay.of(prefs.getString(HOLD_DELAY, null))
-        set(value) { prefs.edit().putString(HOLD_DELAY, value.key).apply() }
+        get() = HoldDelay.of(portableString(HOLD_DELAY, null))
+        set(value) { portableEdit(HOLD_DELAY) { it.putString(HOLD_DELAY, value.key) } }
     /** Labs › Keyboard › Hold delay › Custom's slider, [HoldDelay.CUSTOM_MIN]–[HoldDelay.CUSTOM_MAX] ms (#4070); kept
      * while another step is chosen. */
     var holdDelayCustom: Int
-        get() = HoldDelay.clampCustom(prefs.getInt(HOLD_DELAY_CUSTOM, HoldDelay.Custom.millis.toInt()))
-        set(value) { prefs.edit().putInt(HOLD_DELAY_CUSTOM, HoldDelay.clampCustom(value)).apply() }
+        get() = HoldDelay.clampCustom(portableInt(HOLD_DELAY_CUSTOM, HoldDelay.Custom.millis.toInt()))
+        set(value) { portableEdit(HOLD_DELAY_CUSTOM) { it.putInt(HOLD_DELAY_CUSTOM, HoldDelay.clampCustom(value)) } }
     /** How long a key is held before its accents or symbols show, at the chosen [holdDelay]. */
     val holdKeysMillis: Long get() = holdDelay.keys(holdDelayCustom)
     /** How long the space bar is held before its hold acts, from Android's [system] touch-and-hold delay. */
@@ -386,8 +411,8 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         set(value) { prefs.edit().putBoolean(HARDWARE_SHORTCUT_HOLD, value).apply() }
     /** Labs › Keyboard › Test keyboard on Home: the practice field moves from Keyboard to Home (#2801). Off by default. */
     var testKeyboardOnHome: Boolean
-        get() = prefs.getBoolean(TEST_KEYBOARD_ON_HOME, false)
-        set(value) { prefs.edit().putBoolean(TEST_KEYBOARD_ON_HOME, value).apply() }
+        get() = portableBoolean(TEST_KEYBOARD_ON_HOME, false)
+        set(value) { portableEdit(TEST_KEYBOARD_ON_HOME) { it.putBoolean(TEST_KEYBOARD_ON_HOME, value) } }
 
     // Remember only explicit rejection of this exact pair in this language; never save typed text.
     private fun pair(language: String, original: String, replacement: String): String {
