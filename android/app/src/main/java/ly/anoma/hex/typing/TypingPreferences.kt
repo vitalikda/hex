@@ -19,8 +19,8 @@ import ly.anoma.hex.speech.Spoken
 internal class TypingPreferences(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("typing", Context.MODE_PRIVATE))
     var layout: Spoken?
-        get() = Spoken.matching(prefs.getString("layout", null))
-        set(value) { prefs.edit().putString("layout", value?.layoutCode).apply() }
+        get() = Spoken.matching(prefs.getString(LAYOUT, null))
+        set(value) { prefs.edit().putString(LAYOUT, value?.layoutCode).apply() }
     /** Settings › Keyboard › Auto-capitalisation: shift comes on where the field asks for a capital. On by default. */
     var autoCapitalize: Boolean
         get() = prefs.getBoolean("autoCapitalize", true)
@@ -128,6 +128,31 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
      * so turning the lab back on restores it. */
     val pinnedLayout: Spoken?
         get() = layout?.takeIf { it in Spoken.available(arabicLayout, koreanLayout) }
+    /** Ordered quick layouts are retained while the space-swipe lab is off. */
+    var quickLayoutSwipe: Boolean
+        get() = prefs.getBoolean(QUICK_LAYOUT_SWIPE, false)
+        set(value) { prefs.edit().putBoolean(QUICK_LAYOUT_SWIPE, value).apply() }
+    var quickLayouts: List<Spoken>
+        get() = prefs.getString(QUICK_LAYOUTS, "en,ru").orEmpty().split(",")
+            .mapNotNull { Spoken.matching(it) }.distinct().take(4)
+        set(value) { prefs.edit().putString(QUICK_LAYOUTS, value.distinct().take(4).joinToString(",") { it.layoutCode }).apply() }
+    val availableQuickLayouts: List<Spoken>
+        get() = quickLayouts.filter { it in Spoken.available(arabicLayout, koreanLayout) }
+    val quickLayoutEnabled: Boolean get() = quickLayoutSwipe && availableQuickLayouts.size >= 2
+    val activeQuickLayout: Spoken?
+        get() = Spoken.matching(prefs.getString(ACTIVE_QUICK_LAYOUT, null))?.takeIf { quickLayoutEnabled && it in availableQuickLayouts }
+    val effectivePinnedLayout: Spoken?
+        get() = activeQuickLayout ?: pinnedLayout
+    fun cycleQuickLayout(current: Spoken, forward: Boolean): Spoken? {
+        val layouts = availableQuickLayouts
+        if (!quickLayoutSwipe || layouts.size < 2) return null
+        val index = layouts.indexOf(current)
+        val selected = if (index < 0) {
+            if (forward) layouts.first() else layouts.last()
+        } else layouts[(index + if (forward) 1 else layouts.size - 1) % layouts.size]
+        prefs.edit().putString(ACTIVE_QUICK_LAYOUT, selected.layoutCode).apply()
+        return selected
+    }
     /** Labs › Keyboard › SwiftKey words: the words imported from another keyboard's export ([ImportedWords])
      * join your own words in suggestions. Off by default; the imported list stays on the phone while off. */
     var importedWords: Boolean
@@ -394,6 +419,10 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val SWIFTKEY_LAYOUT = "swiftKeyLayout"
         const val COMPACT_GERMAN = "compactGerman"
         const val HUNGARIAN_QWERTY = "hungarianQwerty"
+        const val LAYOUT = "layout"
+        const val QUICK_LAYOUT_SWIPE = "quickLayoutSwipe"
+        const val QUICK_LAYOUTS = "quickLayouts"
+        const val ACTIVE_QUICK_LAYOUT = "activeQuickLayout"
         const val ARABIC_LAYOUT = "arabicLayout"
         const val KOREAN_LAYOUT = "koreanLayout"
         const val LEARN_WORDS = "learnWords"

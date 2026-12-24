@@ -69,9 +69,10 @@ private enum class Page(val title: Int) {
     Feedback(R.string.feedback_send_feedback), Diagnostics(R.string.diagnostics),
     Replacements(R.string.words_replacements), WordsFile(R.string.words_file), KeyColors(R.string.key_color),
     HoldDelays(R.string.hold_delay), Holds(R.string.hold_space), Sounds(R.string.dictation_sound),
-    HardwareShortcuts(R.string.hardware_shortcut);
+    HardwareShortcuts(R.string.hardware_shortcut), SpaceSwipe(R.string.space_swipe), QuickLayoutSlot(R.string.space_swipe_pick_layout);
     val parent get() = when (this) {
-        Diagnostics, KeyColors, HoldDelays, Holds, Sounds, HardwareShortcuts -> Labs
+        Diagnostics, KeyColors, HoldDelays, Holds, Sounds, HardwareShortcuts, SpaceSwipe -> Labs
+        QuickLayoutSlot -> SpaceSwipe
         Language, Styles, Replacements, WordsFile -> Dictation
         Layout, Height -> Keyboard
         Policy, Licences -> Privacy
@@ -165,6 +166,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val listening = selectedLanguage == null && automaticChoices.size > 1
     val languageList = automaticChoices.joinToString(stringResource(R.string.language_list_separator)) { it.label }
     val selectedLayout = remember(revision) { typing.pinnedLayout }
+    val quickSwipe = remember(revision) { typing.quickLayoutSwipe }
+    val quickLayouts = remember(revision) { typing.quickLayouts }
+    val quickLayoutEnabled = remember(revision) { typing.quickLayoutEnabled }
+    val quickLayout = remember(revision) { typing.activeQuickLayout }
+    var quickLayoutSlot by rememberSaveable { mutableIntStateOf(0) }
     val height = remember(revision) { typing.height }
     // Labs › Keyboard › Custom height: its percent stands in for Height's step while it is on.
     val customHeight = remember(revision) { if (typing.customHeight) typing.customHeightPercent else null }
@@ -447,8 +453,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                     Page.Keyboard -> {
                         Card {
-                            Entry(stringResource(R.string.settings_keyboard_layout),
-                                if (selectedLayout == null) stringResource(R.string.settings_layout_follows, automatic.label) else null,
+                            Entry(stringResource(if (quickSwipe) R.string.space_swipe_base_layout else R.string.settings_keyboard_layout),
+                                if (selectedLayout != null) null
+                                else if (quickSwipe) stringResource(R.string.settings_layout_automatic_detail)
+                                else stringResource(R.string.settings_layout_follows, automatic.label),
                                 selectedLayout?.label ?: stringResource(R.string.settings_automatic), { open(Page.Layout) })
                             Rule(); Entry(stringResource(R.string.settings_keyboard_height),
                                 value = if (customHeight != null) stringResource(R.string.custom_height_percent, customHeight) else stringResource(height.label),
@@ -694,6 +702,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Entry(stringResource(R.string.hold_space), stringResource(R.string.hold_space_detail),
                                     value = stringResource(holdSpace.label), action = { open(Page.Holds) })
                                 Rule()
+                                Entry(stringResource(R.string.space_swipe),
+                                    value = stringResource(if (quickLayoutEnabled) R.string.space_swipe_layouts else R.string.space_swipe_cursor),
+                                    action = { open(Page.SpaceSwipe) })
+                                Rule()
                                 ImportedWordsRows(typing, revision)
                                 Rule()
                                 Toggle(stringResource(R.string.marks_take_fix_space), stringResource(R.string.marks_take_fix_space_detail),
@@ -876,6 +888,59 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             if (i != 0) Rule()
                             Entry(stringResource(it.label), stringResource(it.detail),
                                 value = if (it == holdSpace) "✓" else "", action = { typing.holdSpace = it; open(Page.Labs) })
+                        }
+                    }
+                    Page.SpaceSwipe -> {
+                        Card {
+                            Entry(stringResource(R.string.space_swipe_cursor), value = if (!quickSwipe) "✓" else "",
+                                action = { typing.quickLayoutSwipe = false })
+                            Rule()
+                            Entry(stringResource(R.string.space_swipe_layouts), value = if (quickSwipe) "✓" else "",
+                                action = { typing.quickLayoutSwipe = true })
+                        }
+                        if (quickSwipe) {
+                            val available = Spoken.available(arabicLayout, koreanLayout)
+                            val label = (quickLayout ?: selectedLayout ?: automatic.layout ?: Spoken.English).label
+                            Label(if (quickLayoutEnabled) stringResource(R.string.space_swipe_active_layout, label)
+                                else stringResource(R.string.space_swipe_fallback), muted = true, lines = 2)
+                            Card {
+                                quickLayouts.forEachIndexed { index, layout ->
+                                    if (index != 0) Rule()
+                                    Entry(stringResource(R.string.space_swipe_slot, index + 1, layout.label),
+                                        if (layout in available) null else stringResource(R.string.space_swipe_unavailable),
+                                        action = { quickLayoutSlot = index; open(Page.QuickLayoutSlot) })
+                                }
+                                if (quickLayouts.size < 4) {
+                                    if (quickLayouts.isNotEmpty()) Rule()
+                                    Entry(stringResource(R.string.space_swipe_add_layout),
+                                        action = { quickLayoutSlot = quickLayouts.size; open(Page.QuickLayoutSlot) })
+                                }
+                            }
+                        }
+                    }
+                    Page.QuickLayoutSlot -> Card {
+                        val current = quickLayouts.getOrNull(quickLayoutSlot)
+                        Spoken.available(arabicLayout, koreanLayout)
+                            .filter { current != null || it !in quickLayouts }.forEachIndexed { index, layout ->
+                            val otherSlot = quickLayouts.indexOf(layout)
+                            if (index != 0) Rule()
+                            Entry(layout.label, value = if (layout == current) "✓" else "",
+                                action = {
+                                    val next = quickLayouts.toMutableList()
+                                    if (current != null) {
+                                        if (otherSlot >= 0) next[otherSlot] = current
+                                        next[quickLayoutSlot] = layout
+                                    } else if (otherSlot < 0 && next.size < 4) next.add(layout)
+                                    typing.quickLayouts = next
+                                    open(Page.SpaceSwipe)
+                                })
+                        }
+                        if (current != null && quickLayouts.size > 2) {
+                            Rule()
+                            Entry(stringResource(R.string.space_swipe_remove_layout), value = "", action = {
+                                typing.quickLayouts = quickLayouts - current
+                                open(Page.SpaceSwipe)
+                            })
                         }
                     }
                     Page.Sounds -> SoundSetPage(soundSet) { speech.soundSet = it }

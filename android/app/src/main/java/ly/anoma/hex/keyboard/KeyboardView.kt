@@ -26,6 +26,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     private val keys = KeyPlaneView(context, ime, this, feedback, size)
     private val menu: SpeechMenu
     private var phase = SpeechPhase.Idle
+    val speechIdle get() = phase == SpeechPhase.Idle
     /** Where the key held for More characters was, so TalkBack's focus can go back to it. */
     private var heldAt: IntArray? = null
 
@@ -156,6 +157,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     /** Labs › Keyboard › Hex key on the left changed: the strip moves its Hex key to that end. */
     fun hexKeySideChanged() = strip.placeHexKey()
     fun setLevel(value: Float) = strip.setLevel(value)
+    fun refreshSpace() = keys.refreshSpace()
     fun flushRollover() = keys.flushRollover()
     fun cancelGestures() { strip.cancelGestures(); keys.cancelGestures() }
     /** The editor went away: the next one starts on the letters. */

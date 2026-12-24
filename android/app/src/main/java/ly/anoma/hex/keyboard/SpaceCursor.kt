@@ -27,12 +27,12 @@ internal class SpaceGesture(private val start: Float, private val step: Float, p
     fun down(x: Float, y: Float, time: Long) { sliding = false; held = false; originX = x; lastX = x; originY = y; downAt = time; moved = 0f }
 
     /** The finger moved: how many characters the cursor should be from where it was, or null until it slides. */
-    fun move(x: Float, y: Float, time: Long): Int? {
+    fun move(x: Float, y: Float, time: Long, slideToCursor: Boolean = true): Int? {
         val dx = x - originX
         lastX = x
         if (held) return dx.sign.toInt() * (abs(dx) / step).toInt()
         moved = maxOf(moved, abs(dx), abs(y - originY))
-        if (!sliding && abs(dx) >= start && time - downAt >= QUICK_MS) sliding = true
+        if (slideToCursor && !sliding && abs(dx) >= start && time - downAt >= QUICK_MS) sliding = true
         return if (sliding) dx.sign.toInt() * characters(abs(dx)) else null
     }
 
@@ -47,6 +47,22 @@ internal class SpaceGesture(private val start: Float, private val step: Float, p
 
     /** The finger lifted: true when the press types its space. */
     fun up() = !sliding
+}
+
+/** Space in layout-switch mode. Track the owning finger until release, independent of cursor timing. */
+internal class SpaceLayoutSwipe(private val x: Float, private val y: Float, private val slop: Float, private val travel: Float) {
+    var dragged = false
+        private set
+
+    fun move(toX: Float, toY: Float) {
+        dragged = dragged || maxOf(abs(toX - x), abs(toY - y)) >= slop
+    }
+
+    /** True means next (left), false means previous (right). */
+    fun direction(toX: Float, toY: Float): Boolean? {
+        val dx = toX - x
+        return if (abs(dx) >= travel && abs(dx) >= 1.5f * abs(toY - y)) dx < 0 else null
+    }
 }
 
 /** Moves the cursor whole characters (grapheme clusters, so 👍🏽 is one) from where a slide began: left

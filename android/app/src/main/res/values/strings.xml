@@ -217,6 +217,17 @@
     <string name="swipe_delete_letters">Delete swiped words letter by letter</string>
     <string name="swipe_delete_letters_detail">Delete after a swipe removes one letter, not the word</string>
     <!-- Labs › Keyboard › Hold space: one choice for what a still hold of the space bar does. -->
+    <string name="space_swipe">Swipe space</string>
+    <string name="space_swipe_cursor">Move the cursor</string>
+    <string name="space_swipe_layouts">Switch keyboard layouts</string>
+    <string name="space_swipe_base_layout">Base keyboard layout</string>
+    <string name="space_swipe_active_layout">Active keyboard layout: %1$s</string>
+    <string name="space_swipe_fallback">Choose at least two available layouts to switch by swiping.</string>
+    <string name="space_swipe_slot">%1$d. %2$s</string>
+    <string name="space_swipe_unavailable">Layout lab is off</string>
+    <string name="space_swipe_pick_layout">Choose a keyboard layout</string>
+    <string name="space_swipe_add_layout">Add a keyboard layout</string>
+    <string name="space_swipe_remove_layout">Remove this layout</string>
     <string name="hold_space">Hold space</string>
     <string name="hold_space_detail">What holding the space bar still does, then slide to move the cursor as before</string>
     <string name="hold_space_languages">Change language</string>

@@ -1,10 +1,11 @@
 package ly.anoma.hex.keyboard
 
-import android.content.SharedPreferences
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import java.io.File
+import ly.anoma.hex.speech.DictationLanguage
 import ly.anoma.hex.speech.Spoken
+import ly.anoma.hex.speech.typingLayout
 import ly.anoma.hex.typing.SpatialDecoder
 import ly.anoma.hex.typing.Suggestion
 import ly.anoma.hex.typing.TypingModel
@@ -18,41 +19,6 @@ import org.junit.Test
  * the strip offers the spelling's fix and space or a mark puts it in, Backspace takes back a correction (or a letter
  * still composing), and a password, terminal, email, URL or no-suggestion field keeps its keys exactly as they were. */
 class HardwareTypingTest {
-    private class MemoryPrefs : SharedPreferences {
-        private val map = HashMap<String, Any?>()
-        override fun getAll(): MutableMap<String, *> = HashMap(map)
-        override fun getString(key: String?, defValue: String?): String? = map[key] as? String ?: defValue
-        @Suppress("UNCHECKED_CAST")
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
-            (map[key] as? Set<String>)?.toMutableSet() ?: defValues
-        override fun getInt(key: String?, defValue: Int): Int = map[key] as? Int ?: defValue
-        override fun getLong(key: String?, defValue: Long): Long = map[key] as? Long ?: defValue
-        override fun getFloat(key: String?, defValue: Float): Float = map[key] as? Float ?: defValue
-        override fun getBoolean(key: String?, defValue: Boolean): Boolean = map[key] as? Boolean ?: defValue
-        override fun contains(key: String?): Boolean = map.containsKey(key)
-        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
-            private val edits = HashMap<String, Any?>()
-            private val removals = HashSet<String>()
-            private var clearAll = false
-            override fun putString(key: String?, value: String?) = apply { if (key != null) edits[key] = value }
-            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) edits[key] = values?.toSet() }
-            override fun putInt(key: String?, value: Int) = apply { if (key != null) edits[key] = value }
-            override fun putLong(key: String?, value: Long) = apply { if (key != null) edits[key] = value }
-            override fun putFloat(key: String?, value: Float) = apply { if (key != null) edits[key] = value }
-            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) edits[key] = value }
-            override fun remove(key: String?) = apply { if (key != null) removals += key }
-            override fun clear() = apply { clearAll = true }
-            override fun commit(): Boolean { apply(); return true }
-            override fun apply() {
-                if (clearAll) map.clear()
-                removals.forEach(map::remove)
-                map.putAll(edits)
-            }
-        }
-        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
-    }
-
     /** An editor with a real composing region, as Android's InputConnection keeps one: [compose] replaces it whole,
      * [commit] and [finishComposing] end it, and every delete stays inside the text. */
     private class ComposingEditor(initial: String = "", cursor: Int = initial.length) : KeyboardTextTarget {
@@ -125,7 +91,8 @@ class HardwareTypingTest {
 
     private class RecordingSurface : KeyboardSurface {
         var lastShown: List<Suggestion?> = emptyList()
-        override fun showPage(page: KeyboardPage) {}
+        var page: KeyboardPage? = null
+        override fun showPage(page: KeyboardPage) { this.page = page }
         override fun shown(slots: List<Suggestion?>) { lastShown = slots }
         override fun undoDictation(shown: Boolean) {}
     }
@@ -136,14 +103,15 @@ class HardwareTypingTest {
 
     private class Harness(inputType: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
                           initial: String = "", cursor: Int = initial.length) {
+        var layout = Spoken.English
         val editor = ComposingEditor(initial, cursor)
         val surface = RecordingSurface()
         val engine = KeyboardEngine(
             target = editor,
-            feedback = TypingPreferences(MemoryPrefs()),
-            layoutLanguage = { Spoken.English },
-            typingLanguage = { "en" },
-            loadDecoder = { SpatialDecoder(model) },
+            feedback = TypingPreferences(MemoryTypingPreferences()),
+            layoutLanguage = { layout },
+            typingLanguage = { typingLayout(layout, DictationLanguage.English)?.layoutCode },
+            loadDecoder = { code -> SpatialDecoder(if (code == "en") model else TypingModel.file(File("src/main/assets/typing/$code.hextm"), code)) },
             clock = { 1_000L },
             main = null,
         ).also {
@@ -158,6 +126,32 @@ class HardwareTypingTest {
         }
 
         fun type(word: String) { for (c in word) assertTrue("$c", engine.hardwareLetter(c.toString())) }
+    }
+
+    @Test fun switchingLayoutFinishesTheOldWordAndUpdatesKeysAndModel() {
+        val h = Harness()
+        h.type("woudl")
+        assertTrue(h.surface.lastShown.any { it?.text == "would" })
+
+        h.layout = Spoken.Russian
+        h.engine.layoutChanged()
+        assertEquals("woudl", h.editor.text.toString())
+        assertEquals(-1, h.editor.composingStart)
+        assertEquals(Spoken.Russian, h.surface.page?.language)
+        assertTrue(h.surface.page?.lines?.first()?.contains('й') == true)
+        assertFalse(h.engine.hardwareTyping)
+        assertTrue(h.surface.lastShown.all { it == null })
+
+        h.engine.type("я")
+        h.engine.space()
+        assertEquals("woudlя ", h.editor.text.toString())
+        h.layout = Spoken.German
+        h.engine.layoutChanged()
+        assertEquals(Spoken.German, h.surface.page?.language)
+        assertTrue(h.surface.page?.lines?.first()?.contains('z') == true)
+        assertTrue(h.engine.hardwareTyping)
+        h.type("hallo")
+        assertTrue(h.surface.lastShown.any { it?.text.equals("hallo", ignoreCase = true) })
     }
 
     @Test fun aWordTypedOnTheKeysIsComposingAndSpacePutsItsFixIn() {
