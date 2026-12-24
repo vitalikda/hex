@@ -288,17 +288,31 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
          * rows. On the top row, while the number row holds its digit, Gboard's set only fills in for a
          * letter with no home- or bottom-row symbol of its own. [currency] is Labs › Keyboard › Local
          * currency's symbol, which takes $'s place on d as it does on the ?123 page. With [swiftKey] (Labs ›
-         * Keyboard › SwiftKey layout) the symbol is SwiftKey's instead ([swiftKeySymbol]), the digit still first. */
+         * Keyboard › SwiftKey layout) the symbol is SwiftKey's instead ([swiftKeySymbol]), the digit still first. Russian keeps Е/Ё before its top-row symbol. */
         fun holds(c: Char, language: String, digit: Char?, symbolsOnLetters: Boolean = false,
                   topRow: Boolean = false, currency: Char? = null, swiftKey: Boolean = false): List<String> {
             val accents = options(c, language)
-            val symbol = when {
-                swiftKey -> swiftKeySymbol(c, topRow, currency)
-                symbolsOnLetters -> letterSymbol(c, topRow, currency)
-                else -> null
-            }
-            val first = digit?.toString() ?: symbol?.toString()
-            return if (first == null) accents else listOf(first) + accents
+            if (digit != null) return listOf(digit.toString()) + accents
+            val symbol = holdSymbol(c, language, symbolsOnLetters, topRow, currency, swiftKey) ?: return accents
+            // Keep the Russian Е/Ё hold in its existing order when the separate number row frees this slot.
+            return if (language == "ru" && accents.isNotEmpty()) accents + symbol.toString()
+                else listOf(symbol.toString()) + accents
+        }
+
+        // Match the shared letter slots to English QWERTY, with explicit choices for the extra Russian keys.
+        // Leave Ь for its existing Ъ hold.
+        private val russianSymbolKeys = "йцукенгшщзфывапролдячсмит".zip("qwertyuiopasdfghjklzxcvbn").toMap()
+        private val russianExtraSymbols = mapOf('х' to '№', 'ж' to '«', 'э' to '»', 'б' to '?', 'ю' to '!')
+
+        fun holdSymbol(c: Char, language: String, symbolsOnLetters: Boolean, topRow: Boolean,
+                       currency: Char?, swiftKey: Boolean): Char? {
+            if (!swiftKey && !symbolsOnLetters) return null
+            val key = if (language == "ru") {
+                val lower = c.lowercaseChar()
+                russianExtraSymbols[lower]?.let { return it }
+                russianSymbolKeys[lower] ?: return null
+            } else c
+            return if (swiftKey) swiftKeySymbol(key, topRow, currency) else letterSymbol(key, topRow, currency)
         }
 
         // Gboard's symbols on the second and third letter rows, the same the ?123 page draws there, keyed

@@ -571,14 +571,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                 row.add(k, at, width); at += width
                 if (!symbols) { letters[c] = k; caseKeys.add(c to k) }
                 val digit = if (symbols) null else page.hint(index, position)
-                // Gboard's top-row set is only a fallback for a row-1 letter with no home- or bottom-row
-                // symbol of its own (AZERTY a and z keep @ and *); rows 2 and 3 always keep Gboard's,
-                // wherever a layout draws their letters. A local currency takes $'s place on d.
-                val symbol = when {
-                    swift -> LetterFeedback.swiftKeySymbol(c, topRow = index == 0, currency = currency)
-                    letterHolds -> LetterFeedback.letterSymbol(c, topRow = index == 0, currency = currency)
-                    else -> null
-                }
+                val symbol = if (symbols) null
+                    else LetterFeedback.holdSymbol(c, page.letterLayout, letterHolds, index == 0, currency, swift)
                 k.hint(digit?.toString() ?: symbol?.toString())
                 fun holds() = if (symbols) LetterFeedback.symbolHolds(c, currency)
                     else LetterFeedback.holds(cased(c).single(), page.letterLayout, digit, letterHolds,
