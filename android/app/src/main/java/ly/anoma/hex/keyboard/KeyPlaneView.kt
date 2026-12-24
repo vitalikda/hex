@@ -583,6 +583,17 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                 fun holds() = if (symbols) LetterFeedback.symbolHolds(c, currency)
                     else LetterFeedback.holds(cased(c).single(), page.letterLayout, digit, letterHolds,
                         topRow = index == 0, currency = currency, swiftKey = swift)
+                val editAction = if (symbols) null else LetterHoldAction.forPosition(index, position)
+                if (editAction != null) {
+                    k.editingActionLabel = context.getString(editAction.labelRes)
+                    k.editingAction = {
+                        if (!ime.engine.canUseLetterHoldActions()) null
+                        else {
+                            val generation = ime.engine.editorGeneration
+                            { ime.engine.performLetterHoldAction(editAction, generation) }
+                        }
+                    }
+                }
                 if (holds().isNotEmpty()) {
                     k.setOnLongClickListener { host.openAccents(holds(), it); true }
                     k.longClickLabel = context.getString(R.string.keyboard_more_characters)
@@ -591,7 +602,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     val g = if (symbols) null else geometry()
                     typeFromKey(cased(c), g, p, aimed = false)
                 }
-                typesOnLift(k, preview = { if (tab) null else cased(c) }, holds = { listOf(holds()) }, swipes = !symbols && c.isLetter(),
+                typesOnLift(k, preview = { if (tab) null else cased(c) }, holds = { listOf(holds()) }, swipes = !symbols && c.isLetter(), editAction = editAction,
                     down = { e ->
                         downText = cased(c)
                         touch = KeyPoint((k.left + e.getX(e.actionIndex)).toDouble(), (row.top + e.getY(e.actionIndex)).toDouble())
@@ -993,16 +1004,21 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
      * dictates as the Hex key held does, finished as it lifts, and types nothing (SwiftKey layout's comma). */
     private fun typesOnLift(k: KeyCap, preview: () -> String?, holds: () -> List<List<String>>, default: () -> Int = { 0 },
                             swipes: Boolean = false, down: (MotionEvent) -> Unit = {}, type: (String?) -> Unit, done: () -> Unit = {},
-                            ordered: () -> Boolean = { false }, flicks: () -> Boolean = { false }, talks: () -> Boolean = { false }) {
+                            editAction: LetterHoldAction? = null, ordered: () -> Boolean = { false }, flicks: () -> Boolean = { false }, talks: () -> Boolean = { false }) {
         var activePointer = MotionEvent.INVALID_POINTER_ID
         var downX = 0f
         var downY = 0f
+        var generation = 0L
         fun finish(): Boolean {
             // The key types: its touch is no swipe any more.
             if (strokeKey === k && swipe == null) forgetStroke()
             val option = if (feedback.choosing) feedback.selected() else null
             val pressed = k.isPressed; k.isPressed = false; clearCallout()
-            if (pressed) type(option)
+            if (pressed) when (option) {
+                is LetterFeedback.Choice.Edit -> ime.engine.performLetterHoldAction(option.action, generation)
+                is LetterFeedback.Choice.Character -> type(option.text)
+                null -> type(null)
+            }
             done()
             return pressed && option == null
         }
@@ -1030,6 +1046,9 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     down(e)
                     val shown = preview()
                     if (shown != null && ime.feedback.popups && ime.previewAllowed) feedback.present(k.face, listOf(shown))
+                    generation = ime.engine.editorGeneration
+                    val beganIn = generation
+                    val offeredAction = editAction?.takeIf { ime.engine.canUseLetterHoldActions() }
                     val options = holds()
                     if (e.actionMasked == MotionEvent.ACTION_DOWN && talks()) {
                         // The hold starts a dictation; the key leaves the rollover, so other keys type around it.
@@ -1038,10 +1057,14 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                             if (v.isPressed && ime.beginSpeech()) { talkingKey = k; roll.up(k); clearCallout() }
                         }
                         postDelayed(pendingTalk!!, KeyboardMetrics.TALK_HOLD_MS)
-                    } else if (options.firstOrNull().isNullOrEmpty().not()) {
+                    } else if (offeredAction != null || !options.firstOrNull().isNullOrEmpty()) {
                         pendingAccents = Runnable {
-                            if (!v.isPressed) return@Runnable
-                            feedback.hold(k.face, options, default(), ordered())
+                            if (!v.isPressed || !k.isAttachedToWindow || !k.isShown) return@Runnable
+                            val action = offeredAction?.takeIf {
+                                beganIn == ime.engine.editorGeneration && ime.engine.canUseLetterHoldActions()
+                            }
+                            if (action == null && options.firstOrNull().isNullOrEmpty()) return@Runnable
+                            feedback.hold(k.face, options, default(), ordered(), action, baseLetter = shown)
                             // Labs › Keyboard › Click when a hold opens: the press's click, felt as the options appear.
                             if (ime.feedback.holdClick && ime.feedback.haptics) tap(context, true, Tap.Press, ime.feedback.vibrationPercent)
                         }

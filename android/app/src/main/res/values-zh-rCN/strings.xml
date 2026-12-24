@@ -187,6 +187,14 @@
     <string name="keyboard_tools_detail">在建议栏中显示表情、粘贴、设置和撤销</string>
     <string name="tools_between_words">词语之间的键盘工具</string>
     <string name="tools_between_words_detail">开启键盘工具后，句子结束时显示工具而不是下一句的开头词，建议栏开头的按键可在下一个词和工具之间切换。开始输入后词语会回来。</string>
+    <string name="letter_hold_editing">长按字母的编辑快捷操作</string>
+    <string name="letter_hold_editing_detail">长按字母中排最左侧的键可全选。长按字母底排前四个键可依次撤销、剪切、复制和粘贴。长按字母顶排第六个键可重做。</string>
+    <string name="letter_hold_undo">撤销</string>
+    <string name="letter_hold_redo">重做</string>
+    <string name="letter_hold_select_all">全选</string>
+    <string name="letter_hold_cut_selection">剪切选区</string>
+    <string name="letter_hold_copy_selection">复制选区</string>
+    <string name="letter_hold_paste">粘贴</string>
     <string name="capitalize_selected_text">将所选文本转为大写</string>
     <string name="capitalize_selected_text_detail">点按 Shift 将所选文本的首个字母转为大写，再点按一次将整个选区转为大写。</string>
     <string name="smart_quotes">智能引号</string>

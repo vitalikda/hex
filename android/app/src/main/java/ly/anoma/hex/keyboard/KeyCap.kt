@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.media.AudioManager
+import android.os.Bundle
 import android.graphics.Rect
 import android.text.TextPaint
 import android.util.TypedValue
@@ -16,6 +17,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import ly.anoma.hex.R
 import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
 
@@ -39,6 +41,9 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     var textEntry = true
     /** What TalkBack names the key's long press, when it has one. */
     var longClickLabel: String? = null
+    var editingActionLabel: String? = null
+    var editingAction: (() -> (() -> Boolean)?)? = null
+    private var advertisedEditingAction: (() -> Boolean)? = null
     private var downAt = 0L
     private var liftAt = 0L
     private companion object { const val ICON_SCALE = 1.15f }
@@ -151,9 +156,19 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     }
     // No "Button" after every key, as Gboard's keys say nothing but their names.
     override fun getAccessibilityClassName(): CharSequence = View::class.java.name
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (action == R.id.keyboard_letter_hold_action) {
+            return isAttachedToWindow && isShown && advertisedEditingAction?.invoke() == true
+        }
+        return super.performAccessibilityAction(action, arguments)
+    }
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.isTextEntryKey = textEntry
+        advertisedEditingAction = editingAction?.invoke()
+        if (advertisedEditingAction != null) {
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.keyboard_letter_hold_action, editingActionLabel))
+        }
         val label = longClickLabel
         if (label != null && isLongClickable) info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, label))
     }
