@@ -192,6 +192,14 @@
     <string name="keyboard_tools_detail">Эмодзи, вставка, настройки и отмена в панели подсказок</string>
     <string name="tools_between_words">Инструменты клавиатуры между словами</string>
     <string name="tools_between_words_detail">Когда включены инструменты клавиатуры, после конца предложения показываются они, а не слова для начала следующего, а кнопка в начале панели меняет подсказки на инструменты. При вводе слова возвращаются.</string>
+    <string name="letter_hold_editing">Редактирование долгим нажатием</string>
+    <string name="letter_hold_editing_detail">Удерживайте крайнюю левую клавишу среднего ряда букв, чтобы выделить всё. Первые четыре клавиши нижнего ряда отменяют действие, вырезают, копируют и вставляют. Шестая клавиша верхнего ряда повторяет действие.</string>
+    <string name="letter_hold_undo">Отменить</string>
+    <string name="letter_hold_redo">Повторить</string>
+    <string name="letter_hold_select_all">Выделить всё</string>
+    <string name="letter_hold_cut_selection">Вырезать выделенное</string>
+    <string name="letter_hold_copy_selection">Скопировать выделенное</string>
+    <string name="letter_hold_paste">Вставить</string>
     <string name="capitalize_selected_text">Верхний регистр для выделенного текста</string>
     <string name="capitalize_selected_text_detail">Нажмите Shift, чтобы сделать первую букву выделенного текста заглавной. Нажмите ещё раз, чтобы перевести весь выделенный текст в верхний регистр.</string>
     <string name="smart_quotes">Типографские кавычки</string>

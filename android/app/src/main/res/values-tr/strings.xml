@@ -188,6 +188,14 @@
     <string name="keyboard_tools_detail">Öneri şeridinde emoji, yapıştırma, ayarlar ve geri alma</string>
     <string name="tools_between_words">Kelimeler arasında klavye araçları</string>
     <string name="tools_between_words_detail">Klavye araçları açıkken, bir cümle bittiğinde sonraki cümleyi başlatacak kelimeler yerine araçlar görünür ve şeridin başındaki bir tuş sonraki kelimeleri araçlarla değiştirir. Yazmaya başlayınca kelimeler geri gelir.</string>
+    <string name="letter_hold_editing">Basılı tutarak düzenleme kısayolları</string>
+    <string name="letter_hold_editing_detail">Tümünü seçmek için orta harf sırasının en solundaki tuşu basılı tutun. Alt harf sırasının ilk dört tuşu geri alır, keser, kopyalar ve yapıştırır. Yinelemek için üst harf sırasındaki altıncı tuşu basılı tutun.</string>
+    <string name="letter_hold_undo">Geri al</string>
+    <string name="letter_hold_redo">Yinele</string>
+    <string name="letter_hold_select_all">Tümünü seç</string>
+    <string name="letter_hold_cut_selection">Seçimi kes</string>
+    <string name="letter_hold_copy_selection">Seçimi kopyala</string>
+    <string name="letter_hold_paste">Yapıştır</string>
     <string name="capitalize_selected_text">Seçili metni büyük harfe çevir</string>
     <string name="capitalize_selected_text_detail">Seçimin ilk harfini büyütmek için Shift tuşuna dokun. Seçimin tamamını büyük harfe çevirmek için tekrar dokun.</string>
     <string name="smart_quotes">Akıllı tırnaklar</string>

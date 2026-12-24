@@ -160,7 +160,8 @@ class HexKeyboard : InputMethodService() {
             adaptiveTouch = { if (feedback.adaptiveTouch) AdaptiveTouchStore.get(this) else null },
             fastTaps = { if (feedback.fastTaps) FastTaps(feedback.fastTapsGain) { feedback.fastTapsGain = it } else null },
             swipeUnavailable = ::swipeUnavailable,
-            learnWord = ::learnWord)
+            learnWord = ::learnWord,
+            copyText = ::copyText)
     }
     /** Labs › Keyboard › Emoji search's index, read the first time a search opens. */
     internal val emojiSearchIndex by lazy { EmojiSearchIndex(assets, words) }
@@ -278,7 +279,7 @@ class HexKeyboard : InputMethodService() {
     /** A text from the Hex menu's Clipboard page goes in as typed; never in a password field. */
     internal fun pasteCopied(text: String) {
         if (engine.secure) return
-        if (currentInputConnection?.commitText(text, 1) == true) engine.pasted()
+        if (currentInputConnection?.commitText(text, 1) == true) engine.editorContextChanged()
     }
 
     override fun onCreate() {
@@ -297,6 +298,7 @@ class HexKeyboard : InputMethodService() {
     }
     override fun onEvaluateFullscreenMode() = false
     override fun onConfigurationChanged(newConfig: Configuration) {
+        if (feedback.letterHoldEditing) view?.cancelGestures()
         super.onConfigurationChanged(newConfig)
         matchNavigationBar()
         // A keyboard attached or folded away, or Android's "Show on-screen keyboard" changed: the strip or the keys.
@@ -549,9 +551,7 @@ class HexKeyboard : InputMethodService() {
     }
 
     /** The strip's Paste tool: the editor's own paste, so Hex never reads the clipboard itself. */
-    internal fun pasteClipboard() {
-        if (!engine.secure && currentInputConnection?.performContextMenuAction(android.R.id.paste) == true) engine.pasted()
-    }
+    internal fun pasteClipboard() { engine.pasteClipboard() }
     /** Labs › Keyboard › Clipboard keys' Copy: the selection, or the whole field when nothing is selected, as an ordinary
      * copy (Android 13 and later show their own copied preview), so Clipboard history keeps it by its usual rules.
      * Never in a password field; a field whose text Hex can't read (a terminal's `TYPE_NULL` editor) copies nothing. */
@@ -562,8 +562,15 @@ class HexKeyboard : InputMethodService() {
             ic.getExtractedText(ExtractedTextRequest(), 0)?.text
                 ?: "${ic.getTextBeforeCursor(COPY_FALLBACK_CHARS, 0) ?: ""}${ic.getTextAfterCursor(COPY_FALLBACK_CHARS, 0) ?: ""}"
         } ?: return
-        clipboard?.setPrimaryClip(ClipData.newPlainText(null, text))
+        copyText(text)
     }
+
+    private fun copyText(text: String): Boolean {
+        val manager = clipboard ?: return false
+        manager.setPrimaryClip(ClipData.newPlainText(null, text))
+        return true
+    }
+
     /** The strip's Settings tool: Hex opens on its Keyboard page, not Home. */
     internal fun openKeyboardSettings() = startActivity(Intent(this, MainActivity::class.java)
         .putExtra(MainActivity.EXTRA_PAGE, MainActivity.PAGE_KEYBOARD)

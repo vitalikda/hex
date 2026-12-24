@@ -56,6 +56,7 @@ internal class KeyboardEngine(
     private val fastTaps: () -> FastTaps? = { null },
     /** Labs › Keyboard › Learn new words: adds a spelling (and its model's language) to Android's personal dictionary. */
     private val learnWord: ((String, String) -> Unit)? = null,
+    private val copyText: (String) -> Boolean = { false },
 ) {
     private companion object {
         /** The fix and the decoder's readings wait for this pause in typing: working them out costs a
@@ -88,6 +89,9 @@ internal class KeyboardEngine(
     private var expectedCaret = -1
     private val pendingCarets = ArrayDeque<Int>()
     private var selectionSeq = 0
+    /** A held key may outlive its input session, even when Android reuses the keyboard view. */
+    var editorGeneration = 0L
+        private set
     private val selectionCapitalization = SelectionCapitalization()
     private var shiftTapRange: EditorRange? = null
     internal val selectionStart get() = selStart
@@ -255,6 +259,7 @@ internal class KeyboardEngine(
 
     @JvmOverloads
     fun startInput(attribute: EditorInfo, keepState: Boolean = false) {
+        editorGeneration++
         shiftTapRange = null
         if (keepState) {
             editor = attribute
@@ -1206,9 +1211,36 @@ internal class KeyboardEngine(
         }
         if (w != null && w.token.isNotEmpty()) showSuggestions(w) else showStrip(emptyList())
     }
-    /** Text went in through the editor's own paste (the strip's Paste tool): the word in progress is not
-     * what is before the cursor any more. */
-    fun pasted() { edited(); adaptive?.forget(); resetTyping(); clearSpaces(); showStrip(emptyList()) }
+    fun canUseLetterHoldActions(): Boolean =
+        feedback.letterHoldEditing && !secure && !keyEventEditor && !symbols && pad == null &&
+            emojiQuery == null && editor != null && target.connected
+
+    fun performLetterHoldAction(action: LetterHoldAction, generation: Long): Boolean {
+        if (generation != editorGeneration || !canUseLetterHoldActions()) return false
+        return when (action) {
+            LetterHoldAction.UNDO, LetterHoldAction.REDO -> {
+                val id = if (action == LetterHoldAction.UNDO) android.R.id.undo else android.R.id.redo
+                target.performContextMenuAction(id).also { if (it) editorContextChanged() }
+            }
+            LetterHoldAction.SELECT_ALL -> {
+                endComposing()
+                target.performContextMenuAction(android.R.id.selectAll).also { if (it) editorContextChanged() }
+            }
+            LetterHoldAction.COPY_SELECTION -> target.selected()?.takeIf { it.isNotEmpty() }?.let(copyText) ?: false
+            LetterHoldAction.CUT_SELECTION -> {
+                if (target.selected().isNullOrEmpty()) return false
+                target.performContextMenuAction(android.R.id.cut).also { if (it) editorContextChanged() }
+            }
+            LetterHoldAction.PASTE -> pasteClipboard()
+        }
+    }
+
+    /** Paste is an editor action shared by the strip and the V hold. */
+    fun pasteClipboard(): Boolean =
+        (!secure && target.performContextMenuAction(android.R.id.paste)).also { if (it) editorContextChanged() }
+
+    /** An editor action changed the text or selection, so the current typing context is stale. */
+    fun editorContextChanged() { edited(); adaptive?.forget(); resetTyping(); clearSpaces(); showStrip(emptyList()) }
 
     fun enter() {
         emojiQuery?.let { it.enter(); return }
@@ -1287,6 +1319,7 @@ internal class KeyboardEngine(
 
     /** The editor or the keyboard went away: forget the word, never carry it to the next field. */
     fun leave() {
+        editorGeneration++
         tracker.finish(); main?.removeCallbacks(checkDictation)
         adaptive?.forget(); adaptive?.save()
         shift.reset()

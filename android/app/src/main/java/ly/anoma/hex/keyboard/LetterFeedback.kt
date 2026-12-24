@@ -1,10 +1,13 @@
 package ly.anoma.hex.keyboard
 
+import android.content.res.ColorStateList
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import ly.anoma.hex.R
@@ -14,6 +17,11 @@ import kotlin.math.roundToInt
 
 /** Both callouts live inside the input window. No popup takes focus away from the editor. */
 internal class LetterFeedback(private val host: ViewGroup, private val paints: KeyPaints) {
+    sealed interface Choice {
+        data class Character(val text: String) : Choice
+        data class Edit(val action: LetterHoldAction) : Choice
+    }
+
     private val context = host.context
     private fun dp(n: Int) = (context.resources.displayMetrics.density * n).roundToInt()
     private fun face(color: Int, radius: Int, border: Boolean = false) = GradientDrawable().apply {
@@ -29,7 +37,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
     }
     private var dimmed = false
     // The options shown, nearest the key first; a held key's options are chosen by sliding.
-    private var rows: List<List<String>> = emptyList()
+    private var rows: List<List<Choice>> = emptyList()
     private var row = 0
     private var index = 0
     private var left = 0
@@ -52,13 +60,17 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
     }
     /** The key's pop-up: one option shows the letter above the finger; more are a held key's list in one
      * row, the first under the finger and the rest reading away from the nearer edge. */
-    fun present(key: View, options: List<String>) = show(key, listOf(options), 0, options.size > 1)
+    fun present(key: View, options: List<String>) =
+        show(key, listOf(options.map { Choice.Character(it) }), 0, options.size > 1)
     /** A held key's options in rows, the first row nearest the key, with [default] of it under the finger;
      * held with a single option, that option still types on lifting. */
-    fun hold(key: View, options: List<List<String>>, default: Int = 0, ordered: Boolean = false) = show(key, options, default, true, ordered)
+    fun hold(key: View, options: List<List<String>>, default: Int = 0, ordered: Boolean = false,
+             action: LetterHoldAction? = null, baseLetter: String? = null) {
+        show(key, holdChoices(options, default, action, baseLetter), default, true, ordered)
+    }
     /** [ordered]: a one-row list keeps its order left to right wherever the key is (SwiftKey layout's period, whose
      * flicks pick by direction), instead of reading away from the nearer edge. */
-    private fun show(key: View, options: List<List<String>>, default: Int, hold: Boolean, ordered: Boolean = false) {
+    private fun show(key: View, options: List<List<Choice>>, default: Int, hold: Boolean, ordered: Boolean = false) {
         clear()
         if (host.width <= 0 || options.firstOrNull().isNullOrEmpty() || !inHost(key)) return
         val r = Rect(0, 0, key.width, key.height); host.offsetDescendantRectToMyCoords(key, r)
@@ -79,10 +91,20 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         for (line in rows.asReversed()) bar.addView(LinearLayout(context).apply {
-            for (s in line) addView(TextView(context).apply {
-                text = s; gravity = Gravity.CENTER; setTextColor(paints.ink)
-                useInter(500); textSize = if (hold) 21f else 27f; includeFontPadding = false
-            }, LinearLayout.LayoutParams(cell, -1))
+            for (choice in line) {
+                val view = when (choice) {
+                    is Choice.Character -> TextView(context).apply {
+                        text = choice.text; gravity = Gravity.CENTER; setTextColor(paints.ink)
+                        useInter(500); textSize = if (hold) 21f else 27f; includeFontPadding = false
+                    }
+                    is Choice.Edit -> FrameLayout(context).apply {
+                        val icon = ImageView(context).apply { setImageResource(choice.action.iconRes) }
+                        val size = minOf(cell, dp(20))
+                        addView(icon, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+                    }
+                }
+                addView(view, LinearLayout.LayoutParams(cell, -1))
+            }
         }, LinearLayout.LayoutParams(-1, rowHeight))
         panel = bar; highlight()
         bar.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
@@ -102,14 +124,30 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
         for ((r, line) in rows.withIndex()) {
             val cells = bar.getChildAt(rows.lastIndex - r) as LinearLayout
             for (i in line.indices) {
-                val label = cells.getChildAt(i) as TextView
+                val view = cells.getChildAt(i)
                 val on = holding && r == row && i == index
-                label.background = if (on) face(paints.choice, 7) else null
-                label.setTextColor(if (on) paints.choiceInk else paints.ink)
+                val ink = if (on) paints.choiceInk else paints.ink
+                view.background = if (on) face(paints.choice, 7) else null
+                when (view) {
+                    is TextView -> view.setTextColor(ink)
+                    is FrameLayout -> (view.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(ink)
+                }
             }
         }
     }
     companion object {
+        internal fun holdChoices(options: List<List<String>>, default: Int, action: LetterHoldAction?,
+                                 baseLetter: String?): List<List<Choice>> {
+            val choices = options.map { line -> line.map { Choice.Character(it) } }
+            if (action == null) return choices
+            val first = choices.firstOrNull().orEmpty().ifEmpty {
+                listOf(Choice.Character(baseLetter ?: return choices))
+            }
+            val afterDefault = default.coerceIn(first.indices) + 1
+            val edited = first.take(afterDefault) + Choice.Edit(action) + first.drop(afterDefault)
+            return listOf(edited) + choices.drop(1)
+        }
+
         private val accents = mapOf('e' to "eèéêëēėę", 'a' to "aàáâäæãåā", 'i' to "iìíîïīį",
             'o' to "oôöòóœøōõ", 'u' to "uûüùúū", 'y' to "yÿ", 'n' to "nñń", 'c' to "cçćč",
             's' to "sßśš", 'z' to "zžźż", 'l' to "lł", 'ñ' to "ñn")

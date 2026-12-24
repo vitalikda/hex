@@ -69,6 +69,9 @@ class KeyboardAuditFixesTest {
         var staleSnapshotBefore: String? = null
         var casingReads = 0
         var declineCasing = false
+        var declineContextAction = false
+        var clipboard = "previous clip"
+        val contextActions = mutableListOf<Int>()
         val selections = ArrayList<Pair<Int, Int>>()
         override val connected = true
 
@@ -146,6 +149,22 @@ class KeyboardAuditFixesTest {
             return selections.add(cursorStart to cursorEnd)
         }
 
+        override fun performContextMenuAction(id: Int): Boolean {
+            contextActions += id
+            if (declineContextAction) return false
+            return when (id) {
+                android.R.id.selectAll -> setSelection(0, text.length)
+                android.R.id.undo, android.R.id.redo -> true
+                android.R.id.cut -> {
+                    clipboard = selected()
+                    commit("")
+                }
+                android.R.id.paste -> commit(clipboard)
+                else -> error("Unexpected context menu action: $id")
+            }
+        }
+
+
         override fun performEditorAction(id: Int) = true
         override fun defaultEditorAction() = true
         override fun sendKey(code: Int) {}
@@ -216,6 +235,7 @@ class KeyboardAuditFixesTest {
             clock = { now },
             main = null,
             adaptiveTouch = { adaptive },
+            copyText = { editor.clipboard = it; true },
         ).also {
             it.surface = surface
             val info = EditorInfo().apply {
@@ -351,6 +371,105 @@ class KeyboardAuditFixesTest {
         h.engine.shiftUp(tap = true)
         assertEquals("A", h.editor.text.toString())
         assertEquals(2, h.editor.casingReads)
+    }
+
+    @Test fun letterHoldEditingUsesTheSamePositionsOnEveryLetterLayout() {
+        val order = listOf(
+            LetterHoldAction.SELECT_ALL, LetterHoldAction.UNDO, LetterHoldAction.CUT_SELECTION,
+            LetterHoldAction.COPY_SELECTION, LetterHoldAction.PASTE, LetterHoldAction.REDO,
+        )
+        val expectedKeys = mapOf(
+            "en" to "azxcvy", "ru" to "фячсмн", "fr" to "qwxcvy", "de" to "ayxcvz",
+            "ar" to "شءظطذغ", "ko" to "ㅁㅋㅌㅊㅍㅛ",
+        )
+        for ((language, expected) in expectedKeys) {
+            val keys = buildMap {
+                for ((row, letters) in KeyboardLetters.rows(language).withIndex()) {
+                    for ((column, letter) in letters.withIndex()) {
+                        LetterHoldAction.forPosition(row, column)?.let { put(it, letter) }
+                    }
+                }
+            }
+            assertEquals(language, expected, order.map { keys.getValue(it) }.joinToString(""))
+            assertEquals(order.toSet(), keys.keys)
+        }
+        assertEquals(null, LetterHoldAction.forPosition(0, 4))
+        assertEquals(null, LetterHoldAction.forPosition(1, 1))
+        assertEquals(null, LetterHoldAction.forPosition(2, 4))
+        assertEquals(null, LetterHoldAction.forPosition(3, 0))
+    }
+
+    @Test fun letterHoldEditingChecksLiveSelectionAndUsesNativeEditorActions() {
+        val h = Harness("one two")
+        val engine = h.engine
+        h.prefs.letterHoldEditing = true
+        val generation = engine.editorGeneration
+        assertFalse(engine.performLetterHoldAction(LetterHoldAction.COPY_SELECTION, generation))
+        assertEquals("previous clip", h.editor.clipboard)
+
+        // The live selection can change before the IME receives onUpdateSelection.
+        h.editor.setSelection(4, 7)
+        assertTrue(engine.performLetterHoldAction(LetterHoldAction.COPY_SELECTION, generation))
+        assertEquals("two", h.editor.clipboard)
+
+        assertTrue(engine.performLetterHoldAction(LetterHoldAction.SELECT_ALL, generation))
+        assertEquals("one two", h.editor.selected())
+        assertTrue(engine.performLetterHoldAction(LetterHoldAction.UNDO, generation))
+        assertTrue(engine.performLetterHoldAction(LetterHoldAction.REDO, generation))
+        assertTrue(engine.performLetterHoldAction(LetterHoldAction.PASTE, generation))
+        assertEquals("two", h.editor.text.toString())
+        assertEquals(listOf(android.R.id.selectAll, android.R.id.undo, android.R.id.redo, android.R.id.paste), h.editor.contextActions)
+
+        h.editor.declineContextAction = true
+        assertFalse(engine.performLetterHoldAction(LetterHoldAction.PASTE, generation))
+        assertFalse(engine.performLetterHoldAction(LetterHoldAction.REDO, generation))
+        assertEquals("two", h.editor.text.toString())
+    }
+
+    @Test fun letterHoldCutUsesTheLiveSelectionAndRespectsEditorRejection() {
+        val h = Harness("one two")
+        val engine = h.engine
+        h.prefs.letterHoldEditing = true
+        val generation = engine.editorGeneration
+        assertFalse(engine.performLetterHoldAction(LetterHoldAction.CUT_SELECTION, generation))
+        assertTrue(h.editor.contextActions.isEmpty())
+        assertEquals("previous clip", h.editor.clipboard)
+
+        h.editor.setSelection(4, 7)
+        h.editor.declineContextAction = true
+        assertFalse(engine.performLetterHoldAction(LetterHoldAction.CUT_SELECTION, generation))
+        assertEquals("one two", h.editor.text.toString())
+        assertEquals("previous clip", h.editor.clipboard)
+
+        h.editor.declineContextAction = false
+        assertTrue(engine.performLetterHoldAction(LetterHoldAction.CUT_SELECTION, generation))
+        assertEquals("one ", h.editor.text.toString())
+        assertEquals("two", h.editor.clipboard)
+        assertEquals(listOf(android.R.id.cut, android.R.id.cut), h.editor.contextActions)
+    }
+
+    @Test fun letterHoldEditingRejectsDisabledSecureRawAndStaleSessions() {
+        val normal = Harness("text")
+        val engine = normal.engine
+        val generation = engine.editorGeneration
+        assertFalse(engine.canUseLetterHoldActions())
+        assertFalse(engine.performLetterHoldAction(LetterHoldAction.PASTE, generation))
+        normal.prefs.letterHoldEditing = true
+        assertTrue(engine.canUseLetterHoldActions())
+        engine.startInput(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }, keepState = true)
+        assertFalse(engine.performLetterHoldAction(LetterHoldAction.UNDO, generation))
+        val restarted = engine.editorGeneration
+        engine.leave()
+        assertFalse(engine.performLetterHoldAction(LetterHoldAction.PASTE, restarted))
+        assertTrue(normal.editor.contextActions.isEmpty())
+
+        for (type in listOf(InputType.TYPE_NULL, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)) {
+            val h = Harness("text", inputType = type)
+            h.prefs.letterHoldEditing = true
+            assertFalse(h.engine.canUseLetterHoldActions())
+            assertFalse(h.engine.performLetterHoldAction(LetterHoldAction.PASTE, h.engine.editorGeneration))
+            assertTrue(h.editor.contextActions.isEmpty())
+        }
     }
 
     @Test fun optimisticSelectionCollapseFixesDoubleDeleteAndAutocorrectBeforeHostEcho() {

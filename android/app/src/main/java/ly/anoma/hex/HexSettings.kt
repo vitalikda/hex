@@ -216,6 +216,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val offerCopied = remember(revision) { typing.offerCopied }
     val clipboardKeys = remember(revision) { typing.clipboardKeys }
     val smartQuotes = remember(revision) { typing.smartQuotes }
+    val letterHoldEditing = remember(revision) { typing.letterHoldEditing }
     val capitalizeSelectedText = remember(revision) { typing.capitalizeSelectedText }
     val swipeDeleteLetters = remember(revision) { typing.swipeDeleteLetters }
     val holdSpace = remember(revision) { typing.holdSpace }
@@ -525,6 +526,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Toggle(stringResource(R.string.capitalize_selected_text),
                                     stringResource(R.string.capitalize_selected_text_detail),
                                     capitalizeSelectedText) { typing.capitalizeSelectedText = it }
+                                Rule()
+                                Toggle(stringResource(R.string.letter_hold_editing),
+                                    stringResource(R.string.letter_hold_editing_detail),
+                                    letterHoldEditing, noteLines = Int.MAX_VALUE) { typing.letterHoldEditing = it }
                             }
                             Label(stringResource(R.string.labs_dictation), muted = true, size = 14,
                                 mod = Modifier.padding(start = 16.dp))

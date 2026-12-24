@@ -94,6 +94,10 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var capitalizeSelectedText: Boolean
         get() = prefs.getBoolean("capitalizeSelectedText", false)
         set(value) { prefs.edit().putBoolean("capitalizeSelectedText", value).apply() }
+    /** Labs › Keyboard › Letter-hold editing shortcuts. Off by default. */
+    var letterHoldEditing: Boolean
+        get() = prefs.getBoolean(LETTER_HOLD_EDITING, false)
+        set(value) { prefs.edit().putBoolean(LETTER_HOLD_EDITING, value).apply() }
     /** Labs › Keyboard › Delete swiped words letter by letter: delete right after a swipe removes one letter
      * instead of taking the word back, as iPhone Hex's experiment (#2323). Off by default. */
     var swipeDeleteLetters: Boolean
@@ -409,6 +413,7 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val PINNED_EMOJI = "pinnedEmoji"
         const val KEYBOARD_TOOLS = "keyboardTools"
         const val TOOLS_BETWEEN_WORDS = "toolsBetweenWords"
+        const val LETTER_HOLD_EDITING = "letterHoldEditing"
         const val SMART_QUOTES = "smartQuotes"
         const val SWIPE_DELETE_LETTERS = "swipeDeleteLetters"
         const val DELETE_WORDS = "deleteWords"
