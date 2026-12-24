@@ -526,6 +526,11 @@ internal class KeyboardEngine(
     private fun keyIn(): Double = fast?.key(clock()) ?: 0.0
     private fun forgetSwipe() { swiped = null; takenBack = null }
     private fun cancelChip() { pendingChip?.let { main?.removeCallbacks(it) }; pendingChip = null }
+    fun layoutChanged() {
+        adaptive?.forget(); clearSpaces(); forgetSwipe(); toldSwipe = false
+        configureTyping()
+    }
+
     fun configureTyping(keepWord: Boolean = false) {
         val typing = typingLanguage()
         // No model of its own: English's word list still gives the keys their geometry and your personal

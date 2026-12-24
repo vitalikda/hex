@@ -127,11 +127,18 @@ class HexKeyboard : InputMethodService() {
     internal val feedback by lazy { TypingPreferences(this) }
     /** The layout the keys draw: the pinned one, unless it is a Labs layout (العربية, 한국어) whose switch is off
      * (it stays pinned, so turning the lab back on restores it), else the dictation language's own, else English's. */
-    internal val layoutLanguage get() = feedback.pinnedLayout ?: preferences.spoken.layout ?: Spoken.English
+    internal val layoutLanguage get() = feedback.effectivePinnedLayout ?: preferences.spoken.layout ?: Spoken.English
     /** The keys' typing model, or none when the layout is only English's stand-in for a dictation language
      * without one: English keys and accents, but no English next words or autocorrections for its text. A pinned
      * العربية or 한국어 reads like Русский: no model of its own, and nothing English in its place. */
-    internal val typingLanguage get() = typingLayout(feedback.pinnedLayout, preferences.spoken)?.layoutCode
+    internal val typingLanguage get() = typingLayout(feedback.effectivePinnedLayout, preferences.spoken)?.layoutCode
+    internal val canSwipeLayout get() = feedback.quickLayoutEnabled
+    internal fun switchQuickLayout(forward: Boolean) {
+        if (!canSwipeLayout) return
+        view?.flushRollover()
+        feedback.cycleQuickLayout(layoutLanguage, forward)
+    }
+
     // Android's personal dictionary is read off the main thread, and again whenever it changes.
     private val words = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(),
         { Thread(it, "Hex personal words") }, ThreadPoolExecutor.DiscardPolicy())
@@ -164,8 +171,12 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.SWIFTKEY_LAYOUT) engine.swiftKeyLayoutChanged()
         if (key == TypingPreferences.COMPACT_GERMAN) engine.compactGermanChanged()
         if (key == TypingPreferences.HUNGARIAN_QWERTY) engine.hungarianQwertyChanged()
-        // Labs › Keyboard › Arabic layout: turning it on or off draws العربية's keys, or the layout it falls back to.
-        if (key == TypingPreferences.ARABIC_LAYOUT || key == TypingPreferences.KOREAN_LAYOUT) engine.configureTyping()
+        if (key == TypingPreferences.LAYOUT || key == TypingPreferences.ARABIC_LAYOUT ||
+            key == TypingPreferences.KOREAN_LAYOUT || key == TypingPreferences.QUICK_LAYOUT_SWIPE ||
+            key == TypingPreferences.QUICK_LAYOUTS || key == TypingPreferences.ACTIVE_QUICK_LAYOUT) {
+            engine.layoutChanged()
+            view?.refreshSpace()
+        }
         if (key == TypingPreferences.LOCAL_CURRENCY) engine.localCurrencyChanged()
         if (key == TypingPreferences.EMOJI_SUGGESTIONS) engine.emojiSuggestionsChanged()
         if (key == TypingPreferences.KEYBOARD_TOOLS) { engine.keyboardToolsChanged(); watchClipboard() }
@@ -606,7 +617,7 @@ class HexKeyboard : InputMethodService() {
     /** A swipe in a dictation language without a typing model types nothing: the strip names the language until typing
      * starts, a tap or its ✕ (in place of Hex Preview's update line, which comes back in the next field). */
     private fun swipeUnavailable() {
-        val language = swipeUnreadableIn(feedback.pinnedLayout, preferences.spoken) ?: return
+        val language = swipeUnreadableIn(feedback.effectivePinnedLayout, preferences.spoken) ?: return
         view?.notice(StripNotice(getString(R.string.keyboard_note_swipe, language), getString(R.string.keyboard_note_dismiss),
             tap = {}, dismiss = {}))
     }

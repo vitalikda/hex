@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Resources
 import android.os.Build
 import java.util.Locale
+import ly.anoma.hex.typing.TypingPreferences
 
 internal enum class Style { Polished, Casual, Notes, Verbatim }
 /** A keyboard layout's language: its keys, accents and typing model. Dictation languages are
@@ -190,16 +191,16 @@ internal class SpeechPreferences(private val context: Context) {
             .mapNotNull { DictationLanguage.matching(it) }.distinct().take(DictationLanguage.RECENT_LIMIT)
         set(value) { prefs.edit().putString("recentLanguages", value.joinToString(",") { it.code }).apply() }
     // Keyboard › Keyboard layout when chosen there (null while the layout follows dictation).
-    private val typing = context.getSharedPreferences("typing", Context.MODE_PRIVATE)
+    private val typing = TypingPreferences(context)
     private fun phoneLanguages() = systemLocales(context).map { it.language }
     /** The language Automatic dictates in without listening: the keyboard's layout's, else the phone's. */
     val automaticLanguage: DictationLanguage
-        get() = DictationLanguage.automatic(Spoken.matching(typing.getString("layout", null)), phoneLanguages())
+        get() = DictationLanguage.automatic(typing.effectivePinnedLayout, phoneLanguages())
     val spoken: DictationLanguage
         get() = language ?: automaticLanguage
     /** What setup's Language row says: what Automatic dictates in and why, from the same languages. */
     val phoneLanguage: PhoneLanguage
-        get() = phoneLanguage(language, Spoken.matching(typing.getString("layout", null)), systemLocales(context))
+        get() = phoneLanguage(language, typing.effectivePinnedLayout, systemLocales(context))
             .copy(listensAmong = candidates.takeIf { it.size > 1 } ?: emptyList())
     // Labs › Automatic listens for the language, on by default unless Faster English dictation is on.
     var listenForLanguage: Boolean
