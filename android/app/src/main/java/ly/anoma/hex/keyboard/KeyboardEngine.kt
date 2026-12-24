@@ -88,6 +88,8 @@ internal class KeyboardEngine(
     private var expectedCaret = -1
     private val pendingCarets = ArrayDeque<Int>()
     private var selectionSeq = 0
+    private val selectionCapitalization = SelectionCapitalization()
+    private var shiftTapRange: EditorRange? = null
     internal val selectionStart get() = selStart
     internal val selectionEnd get() = selEnd
     // [speed]: how fast the corrected word was typed (Labs › Keyboard › Looser fast taps).
@@ -149,6 +151,7 @@ internal class KeyboardEngine(
     }
 
     private fun commitToTarget(text: String): Boolean {
+        resetSelectionCapitalization()
         val seq = selectionSeq
         val hadKnown = selStart >= 0 && selEnd >= 0
         val base = minOf(selStart, selEnd)
@@ -252,8 +255,10 @@ internal class KeyboardEngine(
 
     @JvmOverloads
     fun startInput(attribute: EditorInfo, keepState: Boolean = false) {
+        shiftTapRange = null
         if (keepState) {
             editor = attribute
+            if (selStart != attribute.initialSelStart || selEnd != attribute.initialSelEnd) selectionCapitalization.reset()
             selStart = attribute.initialSelStart; selEnd = attribute.initialSelEnd
             return
         }
@@ -282,6 +287,10 @@ internal class KeyboardEngine(
     fun updateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int) {
         tracker.observe()
         selectionSeq++
+        val oldRange = EditorRange.between(oldSelStart, oldSelEnd)
+        val newRange = EditorRange.between(newSelStart, newSelEnd)
+        if (selectionCapitalization.selectionUpdate(oldRange, newRange)) return
+        if (oldRange != newRange) shiftTapRange = null
         selStart = newSelStart; selEnd = newSelEnd
         dictated?.let { if (!undoable(it)) offerUndo(null) }
         if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
@@ -432,13 +441,63 @@ internal class KeyboardEngine(
     /** Shift went down: it acts at once, so a held shift and a letter type a capital. */
     fun shiftDown() {
         if (symbols) return
-        shift.down(clock()); showPlane()
+        shiftTapRange = capitalizationRange()
+        shift.down(clock(), shiftTapRange != null); showPlane()
     }
     /** Shift lifted: releases a held shift or tap, never toggling symbol pages. */
-    fun shiftUp() {
+    fun shiftUp(tap: Boolean = false) {
         val was = shift.uppercase
-        shift.up()
-        if (!symbols && was != shift.uppercase) showPlane()
+        val locked = shift.locked
+        val range = shiftTapRange
+        shiftTapRange = null
+        val selectionTap = tap && range != null && shift.mayReleaseAsSelectionTap &&
+            range == capitalizationRange() && capitalizeSelection(range)
+        if (!selectionTap) selectionCapitalization.reset()
+        shift.up(selectionTap)
+        if (!symbols && (was != shift.uppercase || locked != shift.locked)) showPlane()
+    }
+
+    /** TalkBack's click is a tap without an intervening hold. */
+    fun shiftTap() {
+        if (symbols) return
+        val range = capitalizationRange()
+        if (range != null && capitalizeSelection(range)) {
+            shift.forgetTap()
+        } else {
+            shiftDown()
+            shiftUp()
+        }
+    }
+
+    private fun capitalizationRange(): EditorRange? {
+        if (!feedback.capitalizeSelectedText || secure || keyEventEditor || symbols || emojiQuery != null ||
+            editor == null || !target.connected
+        ) return null
+        return EditorRange.between(selStart, selEnd).takeIf { it.selected }
+    }
+
+    private fun capitalizeSelection(range: EditorRange): Boolean {
+        val before = target.selectedForCasing()?.takeIf { it.range == range } ?: return false
+        val text = selectionCapitalization.replacement(before, layoutLanguage().code) ?: return false
+        if (range.start > Int.MAX_VALUE - text.length) return false
+        val after = before.withText(text)
+        val result = target.replaceSelectionForCasing(before, after)
+        if (result == SelectionEdit.Declined) return false
+        if (after != before) {
+            edited(resetCapitalization = false)
+            adaptive?.forget()
+            resetTyping(); clearSpaces(); showStrip(emptyList())
+        }
+        if (result == SelectionEdit.Reselected) {
+            selectionCapitalization.applied(before, after)
+            selStart = after.range.start
+            selEnd = after.range.end
+        } else {
+            // A commit may reach the host even if it refuses to restore the selection. Never try it twice.
+            selectionCapitalization.reset()
+            selStart = -1; selEnd = -1
+        }
+        return true
     }
     /** Symbol page switch (=< and ?123 on row 3 of the symbol pages). */
     fun moreSymbols() {
@@ -448,6 +507,7 @@ internal class KeyboardEngine(
     }
     /** Cancels a held shift without locking or toggling symbol pages. */
     fun cancelShift() {
+        shiftTapRange = null
         if (!shift.held) return
         val was = shift.uppercase
         shift.typed()
@@ -678,6 +738,7 @@ internal class KeyboardEngine(
     /** The emoji search opened ([query]) or closed (null): the word in progress ends, and shift follows the search
      * (no capital to start it) or the field again. */
     fun searchEmoji(query: EmojiQuery?) {
+        resetSelectionCapitalization()
         emojiQuery = query
         adaptive?.forget(); resetTyping(); clearSpaces(); showStrip(emptyList())
         refreshCaps(force = true)
@@ -1183,6 +1244,7 @@ internal class KeyboardEngine(
     /** A space-bar slide starts moving the cursor: the word in progress stays as typed. A field whose text
      * isn't there to read, a password or a TYPE_NULL editor, steps with arrow keys instead. */
     fun cursorSlide(): CursorSlide {
+        resetSelectionCapitalization()
         adaptive?.forget(); resetTyping(); clearSpaces(); showStrip(emptyList())
         return CursorSlide(target, minOf(selStart, selEnd), maxOf(selStart, selEnd),
             readable = !secure && !keyEventEditor)
@@ -1341,10 +1403,16 @@ internal class KeyboardEngine(
     }
     /** Any edit through the keys ends the Undo dictation offer, a signed dictation's effect on the next, and the
      * last key press's read of the text after the cursor. */
-    private fun edited() {
+    private fun edited(resetCapitalization: Boolean = true) {
+        if (resetCapitalization) resetSelectionCapitalization()
         afterRead = false
         edits++
         if (dictated != null) offerUndo(null); continuation.clear(); forgetSwipe(); retries.forget()
+    }
+
+    private fun resetSelectionCapitalization() {
+        selectionCapitalization.reset()
+        shiftTapRange = null
     }
 
     // MARK: Swipe typing (Keyboard › Swipe typing; SwipeTyping.kt and KeyPlaneView)

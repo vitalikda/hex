@@ -216,6 +216,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val offerCopied = remember(revision) { typing.offerCopied }
     val clipboardKeys = remember(revision) { typing.clipboardKeys }
     val smartQuotes = remember(revision) { typing.smartQuotes }
+    val capitalizeSelectedText = remember(revision) { typing.capitalizeSelectedText }
     val swipeDeleteLetters = remember(revision) { typing.swipeDeleteLetters }
     val holdSpace = remember(revision) { typing.holdSpace }
     val marksTakeFixSpace = remember(revision) { typing.marksTakeFixSpace }
@@ -518,6 +519,13 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     Page.WordsFile -> WordsFilePage(speech, words, revision)
                     Page.Labs -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Label(stringResource(R.string.labs_fork_features), muted = true, size = 14,
+                                mod = Modifier.padding(start = 16.dp))
+                            Card {
+                                Toggle(stringResource(R.string.capitalize_selected_text),
+                                    stringResource(R.string.capitalize_selected_text_detail),
+                                    capitalizeSelectedText) { typing.capitalizeSelectedText = it }
+                            }
                             Label(stringResource(R.string.labs_dictation), muted = true, size = 14,
                                 mod = Modifier.padding(start = 16.dp))
                             Card {
