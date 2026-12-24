@@ -101,6 +101,10 @@ internal class TypingPreferences(
     var keyboardTools: Boolean
         get() = portableBoolean(KEYBOARD_TOOLS, false)
         set(value) { portableEdit(KEYBOARD_TOOLS) { it.putBoolean(KEYBOARD_TOOLS, value) } }
+    /** Labs › Keyboard › Hide idle top actions. Off by default. */
+    var hideIdleActions: Boolean
+        get() = portableBoolean(HIDE_IDLE_ACTIONS, false)
+        set(value) { portableEdit(HIDE_IDLE_ACTIONS) { it.putBoolean(HIDE_IDLE_ACTIONS, value) } }
     /** Labs › Keyboard › Hold Enter for quick actions. Off by default. */
     var enterHoldQuickActions: Boolean
         get() = portableBoolean(ENTER_HOLD_QUICK_ACTIONS, false)
@@ -442,6 +446,7 @@ internal class TypingPreferences(
         const val PINNED_EMOJI = "pinnedEmoji"
         const val KEYBOARD_TOOLS = "keyboardTools"
         const val ENTER_HOLD_QUICK_ACTIONS = "enterHoldQuickActions"
+        const val HIDE_IDLE_ACTIONS = "hideIdleActions"
         const val TOOLS_BETWEEN_WORDS = "toolsBetweenWords"
         const val LETTER_HOLD_EDITING = "letterHoldEditing"
         const val SMART_QUOTES = "smartQuotes"

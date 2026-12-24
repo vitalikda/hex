@@ -17,11 +17,15 @@ import kotlin.math.roundToInt
 
 /** Stays inside the IME window; opening a choice never changes the active editor. */
 internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
-                          private val title: (String) -> Unit, private val close: () -> Unit) : ScrollView(context) {
+                          private val title: (String) -> Unit, private val close: () -> Unit,
+                          private val hideIdleActions: Boolean,
+                          private val notice: () -> StripNotice?,
+                          private val textActionItems: () -> List<Pair<Int, () -> Unit>>) : ScrollView(context) {
     private enum class Page(val title: Int) {
         Home(R.string.keyboard_menu), Style(R.string.keyboard_menu_style), Language(R.string.keyboard_menu_language),
         NextDictation(R.string.keyboard_menu_next_dictation), Feedback(R.string.keyboard_menu_feedback),
         Accents(R.string.keyboard_menu_accents), Clipboard(R.string.keyboard_menu_clipboard),
+        TextActions(R.string.keyboard_text_actions),
         QuickActions(R.string.keyboard_quick_actions),
     }
     private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -42,7 +46,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         actionRows(actions)
     }
     fun language() = show(Page.Language)
-    val preservesTyping get() = page == Page.QuickActions
+    val preservesTyping get() = page == Page.TextActions || page == Page.QuickActions
     fun clearActionRows() { if (preservesTyping) body.removeAllViews() }
     private fun actionRows(actions: List<Pair<Int, () -> Unit>>) {
         actions.forEach { (label, action) -> row(s(label), "") { close(); action() } }
@@ -61,7 +65,10 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         return s(R.string.keyboard_menu_automatic) + if (choices) " · " + among.joinToString(s(R.string.language_list_separator)) { it.label } else ""
     }
     /** More characters came from a key, so going back leaves the menu. */
-    fun back() { if (page == Page.Home || page == Page.Accents || page == Page.QuickActions || page == Page.Clipboard && direct) close() else home() }
+    fun back() {
+        if (page == Page.Home || page == Page.Accents || page == Page.QuickActions || page == Page.Clipboard && direct) close()
+        else home()
+    }
     fun clipboardPage(direct: Boolean) {
         this.direct = direct; clipboard.holding = null; clipboard.clearing = false; show(Page.Clipboard)
     }
@@ -72,6 +79,15 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         page = next; title(s(next.title)); body.removeAllViews(); if (!again) scrollTo(0, 0)
         when (next) {
             Page.Home -> {
+                if (textActionItems().isNotEmpty()) row(s(R.string.keyboard_text_actions), s(R.string.keyboard_menu_arrow)) {
+                    show(Page.TextActions)
+                }
+                if (hideIdleActions) {
+                    row(s(R.string.keyboard_tool_settings), "") { close(); ime.openKeyboardSettings() }
+                    notice()?.let { row(it.text, "") { close(); it.tap() } }
+                    if (!ime.engine.secure)
+                        row(s(R.string.keyboard_start_dictation), "") { close(); ime.toggleSpeech() }
+                }
                 // Labs › Keyboard › Clipboard history; never in a password field.
                 if (ime.feedback.clipboardHistory && !ime.engine.secure)
                     row(s(R.string.keyboard_menu_clipboard), s(R.string.keyboard_menu_arrow)) { clipboardPage(direct = false) }
@@ -128,6 +144,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
                 }
             }
             Page.Accents, Page.QuickActions -> Unit
+            Page.TextActions -> actionRows(textActionItems())
             Page.Clipboard -> clipboard.fill()
         }
     }

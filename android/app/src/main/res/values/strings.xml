@@ -211,6 +211,8 @@
     <string name="local_currency_detail">Uses your region’s currency on the ?123 page and d’s held symbol instead of $</string>
     <string name="enter_hold_quick_actions">Hold Enter for quick actions</string>
     <string name="enter_hold_quick_actions_detail">Hold Enter to open quick actions. Tap Enter to use it normally.</string>
+    <string name="hide_idle_actions">Hide top strip</string>
+    <string name="hide_idle_actions_detail">Keeps the keyboard height steady. Tap the bottom Hex key for its menu or hold it to talk. Open Text actions from the Hex menu when a dictation or undo is available. Takes effect the next time the keyboard opens.</string>
     <string name="keyboard_tools">Keyboard tools</string>
     <string name="keyboard_tools_detail">Emoji, paste, settings and undo in the suggestion strip</string>
     <string name="tools_between_words">Keyboard tools between words</string>
