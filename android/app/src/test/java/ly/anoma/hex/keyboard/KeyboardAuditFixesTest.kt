@@ -67,6 +67,8 @@ class KeyboardAuditFixesTest {
         var cursorStart = selStart
         var cursorEnd = selEnd
         var staleSnapshotBefore: String? = null
+        var casingReads = 0
+        var declineCasing = false
         val selections = ArrayList<Pair<Int, Int>>()
         override val connected = true
 
@@ -81,6 +83,23 @@ class KeyboardAuditFixesTest {
 
         override fun selected(): String =
             if (cursorStart == cursorEnd) "" else text.substring(minOf(cursorStart, cursorEnd), maxOf(cursorStart, cursorEnd))
+
+        override fun selectedForCasing(): SelectedEditorText? {
+            casingReads++
+            val range = EditorRange.between(cursorStart, cursorEnd)
+            return SelectedEditorText(range, selected()).takeIf { range.selected }
+        }
+
+        override fun replaceSelectionForCasing(before: SelectedEditorText, after: SelectedEditorText): SelectionEdit {
+            if (declineCasing || before.range != EditorRange.between(cursorStart, cursorEnd) || before.text != selected()) {
+                return SelectionEdit.Declined
+            }
+            if (before != after) {
+                commit(after.text)
+                setSelection(after.range.start, after.range.end)
+            }
+            return SelectionEdit.Reselected
+        }
 
         override fun capsMode(mask: Int): Int {
             val beforeText = before(64)
@@ -181,6 +200,7 @@ class KeyboardAuditFixesTest {
         selEnd: Int = initial.length,
         var lang: Spoken = Spoken.English,
         val adaptive: AdaptiveTouch? = null,
+        inputType: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
     ) {
         val prefs = TypingPreferences(MemoryPrefs())
         val editor = FakeEditor(initial, selStart, selEnd)
@@ -199,7 +219,7 @@ class KeyboardAuditFixesTest {
         ).also {
             it.surface = surface
             val info = EditorInfo().apply {
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                this.inputType = inputType
                 initialSelStart = selStart
                 initialSelEnd = selEnd
             }
@@ -216,6 +236,121 @@ class KeyboardAuditFixesTest {
                 now += 80
             }
         }
+    }
+
+    @Test fun selectionShiftPreservesExpandedRangeAcrossDelayedEditorUpdates() {
+        val h = Harness("x ßeta y", selStart = 2, selEnd = 6)
+        h.prefs.capitalizeSelectedText = true
+        h.engine.shiftDown()
+        assertEquals(0, h.editor.casingReads)
+        h.engine.shiftUp(tap = true)
+        assertEquals("x SSeta y", h.editor.text.toString())
+        assertEquals(7, h.engine.selectionEnd)
+
+        h.engine.shiftTap()
+        h.engine.updateSelection(2, 6, 7, 7)
+        h.engine.updateSelection(7, 7, 2, 7)
+        h.engine.updateSelection(2, 7, 7, 7)
+        h.engine.updateSelection(7, 7, 2, 7)
+        assertEquals("x SSETA y", h.editor.text.toString())
+        assertEquals(2, h.engine.selectionStart)
+        assertEquals(7, h.engine.selectionEnd)
+    }
+
+    @Test fun selectionShiftCyclesThroughAllStagesIncludingNoOps() {
+        val h = Harness("hello WoRld", selStart = 0, selEnd = 11)
+        h.prefs.capitalizeSelectedText = true
+        for (expected in listOf("Hello WoRld", "HELLO WORLD", "hello world", "Hello world")) {
+            h.engine.shiftTap()
+            assertEquals(expected, h.editor.selected())
+        }
+
+        val upper = Harness("HELLO", selStart = 0, selEnd = 5)
+        upper.prefs.capitalizeSelectedText = true
+        for (expected in listOf("HELLO", "HELLO", "hello", "Hello")) {
+            upper.engine.shiftTap()
+            assertEquals(expected, upper.editor.selected())
+        }
+
+        val tr = Harness("istanbul", selStart = 0, selEnd = 8, lang = Spoken.Turkish)
+        tr.prefs.capitalizeSelectedText = true
+        for (expected in listOf("İstanbul", "İSTANBUL", "istanbul")) {
+            tr.engine.shiftTap()
+            assertEquals(expected, tr.editor.selected())
+        }
+    }
+
+    @Test fun selectionShiftHandlesUnicodeAndResetsWhenSelectionMoves() {
+        val prefix = "😀“"
+        val lowerDeseret = "\uD801\uDC28"
+        val upperDeseret = "\uD801\uDC00"
+        val h = Harness("${prefix}${lowerDeseret}e\u0301 Жук", selStart = 0, selEnd = 11)
+        h.prefs.capitalizeSelectedText = true
+        h.engine.shiftTap()
+        assertEquals("${prefix}${upperDeseret}e\u0301 Жук", h.editor.text.toString())
+        h.editor.setSelection(8, 11)
+        h.engine.updateSelection(0, 11, 8, 11)
+        h.engine.shiftTap()
+        assertEquals("Жук", h.editor.selected())
+        h.engine.shiftTap()
+        assertEquals("ЖУК", h.editor.selected())
+
+        val tr = Harness("istanbul", selStart = 0, selEnd = 8, lang = Spoken.Turkish)
+        tr.prefs.capitalizeSelectedText = true
+        tr.engine.shiftTap()
+        assertEquals("İstanbul", tr.editor.selected())
+    }
+
+    @Test fun selectionShiftSkipsPasswordLabOffHeldShiftAndDeclinedEdits() {
+        val off = Harness("hello", selStart = 0, selEnd = 5)
+        off.engine.shiftTap()
+        assertEquals(0, off.editor.casingReads)
+        off.engine.shiftTap()
+        assertEquals(true, off.surface.lastPage?.locked)
+
+        val password = Harness("hello", selStart = 0, selEnd = 5,
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        password.prefs.capitalizeSelectedText = true
+        password.engine.shiftTap()
+        assertEquals(0, password.editor.casingReads)
+
+        val search = Harness("hello", selStart = 0, selEnd = 5)
+        search.prefs.capitalizeSelectedText = true
+        search.engine.searchEmoji(EmojiQuery({}, {}))
+        search.engine.shiftTap()
+        assertEquals(0, search.editor.casingReads)
+
+        val on = Harness("hello", selStart = 0, selEnd = 5)
+        on.prefs.capitalizeSelectedText = true
+        on.engine.shiftDown()
+        on.engine.shiftUp()
+        assertEquals(0, on.editor.casingReads)
+        on.editor.declineCasing = true
+        on.engine.shiftTap()
+        assertEquals("hello", on.editor.selected())
+        on.editor.declineCasing = false
+        on.engine.shiftTap()
+        assertEquals("Hello", on.editor.selected())
+    }
+
+    @Test fun selectionShiftStartsOverAfterTypingOrChangingFields() {
+        val h = Harness("hello", selStart = 0, selEnd = 5)
+        h.prefs.capitalizeSelectedText = true
+        h.engine.shiftTap()
+        val attribute = EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            initialSelStart = 0
+            initialSelEnd = 5
+        }
+        h.engine.startInput(attribute)
+        h.engine.shiftTap()
+        assertEquals("Hello", h.editor.selected())
+
+        h.engine.shiftDown()
+        h.tap("a")
+        h.engine.shiftUp(tap = true)
+        assertEquals("A", h.editor.text.toString())
+        assertEquals(2, h.editor.casingReads)
     }
 
     @Test fun optimisticSelectionCollapseFixesDoubleDeleteAndAutocorrectBeforeHostEcho() {

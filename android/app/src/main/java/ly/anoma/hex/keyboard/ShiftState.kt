@@ -13,11 +13,13 @@ internal class ShiftState {
         private set
     private var typedWhileHeld = false
     private var lastTapDown = -1L
+    private var modeBeforeSelectionTap: Mode? = null
 
     val uppercase get() = mode != Mode.Off || held
     val locked get() = mode == Mode.Locked
 
-    fun down(now: Long) {
+    fun down(now: Long, selectionTapPossible: Boolean = false) {
+        modeBeforeSelectionTap = mode.takeIf { selectionTapPossible }
         held = true; typedWhileHeld = false
         when {
             mode == Mode.Locked -> { mode = Mode.Off; lastTapDown = -1 }
@@ -27,10 +29,17 @@ internal class ShiftState {
     }
 
     /** A chord (a letter typed while held) neither stays on nor counts towards a double tap. */
-    fun up() {
+    fun up(selectionTap: Boolean = false) {
         held = false
+        if (selectionTap) {
+            modeBeforeSelectionTap?.let { mode = it }
+            lastTapDown = -1
+        }
+        modeBeforeSelectionTap = null
         if (typedWhileHeld) { typedWhileHeld = false; lastTapDown = -1; if (mode != Mode.Locked) mode = Mode.Off }
     }
+
+    val mayReleaseAsSelectionTap get() = held && !typedWhileHeld && modeBeforeSelectionTap != null
 
     /** A character went in. */
     fun typed() {
@@ -41,6 +50,6 @@ internal class ShiftState {
     /** Auto-capitalisation after an edit or a field change; leaves caps lock and a held shift alone. */
     fun auto(capitalize: Boolean) { if (mode != Mode.Locked && !held) mode = if (capitalize) Mode.On else Mode.Off }
 
-    fun reset() { mode = Mode.Off; held = false; typedWhileHeld = false; lastTapDown = -1 }
+    fun reset() { mode = Mode.Off; held = false; typedWhileHeld = false; lastTapDown = -1; modeBeforeSelectionTap = null }
     fun forgetTap() { lastTapDown = -1 }
 }

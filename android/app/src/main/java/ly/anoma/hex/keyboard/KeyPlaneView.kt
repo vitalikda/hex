@@ -135,6 +135,16 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private var searchGrow = 0
     private var searchStrip = 0
     private val roll = Rollover()
+    private var multipleKeyPointers = false
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> multipleKeyPointers = false
+            MotionEvent.ACTION_POINTER_DOWN -> multipleKeyPointers = true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     // A slide from ?123 or shift types the key it lifts on: the keys it can type, and the one under it.
     private val slides = HashMap<KeyCap, (KeyPoint) -> Unit>()
     /** TalkBack's long click on the =< page's < key, whose held marks the key offers; only that page gets it. */
@@ -507,19 +517,36 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     key.textEntry = false
                     typesOnLift(key, preview = { null }, holds = { emptyList() }, type = { key.performClick() })
                 }
-                else caps.icon(shiftIconFor(page), shiftDescription(page), modifier, { ime.engine.shiftDown(); ime.engine.shiftUp() }).also { key ->
+                else caps.icon(shiftIconFor(page), shiftDescription(page), modifier, ime.engine::shiftTap).also { key ->
                     shiftIcon = key.face.getChildAt(0) as ImageView
                     // Shift acts as it goes down and again as it lifts: a chord types capitals, and a slide
                     // onto a letter types its capital (Gboard), then shift goes off.
+                    var downX = 0f
+                    var downY = 0f
+                    var moved = false
                     key.setOnTouchListener { v, e ->
                         when (e.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> { roll.down(v); v.isPressed = true; endSlide(); ime.engine.shiftDown() }
-                            MotionEvent.ACTION_MOVE -> if (v.isPressed) slideOver(v, e)
+                            MotionEvent.ACTION_DOWN -> {
+                                downX = e.x; downY = e.y; moved = false
+                                roll.down(v); v.isPressed = true; endSlide(); ime.engine.shiftDown()
+                            }
+                            MotionEvent.ACTION_MOVE -> if (v.isPressed) {
+                                val dx = e.x - downX
+                                val dy = e.y - downY
+                                moved = moved || dx * dx + dy * dy > slop * slop
+                                slideOver(v, e)
+                            }
                             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                                 roll.up(v)
                                 val onto = slidOnto; endSlide()
-                                if (onto != null && e.actionMasked == MotionEvent.ACTION_UP) typeSlid(onto, e)
-                                if (v.isPressed) { v.isPressed = false; ime.engine.shiftUp() }
+                                val released = e.actionMasked == MotionEvent.ACTION_UP
+                                if (onto != null && released) typeSlid(onto, e)
+                                if (v.isPressed) {
+                                    val tap = released && onto == null && !moved && !multipleKeyPointers &&
+                                        e.eventTime - e.downTime < ViewConfiguration.getLongPressTimeout()
+                                    v.isPressed = false
+                                    ime.engine.shiftUp(tap)
+                                }
                             }
                         }
                         true

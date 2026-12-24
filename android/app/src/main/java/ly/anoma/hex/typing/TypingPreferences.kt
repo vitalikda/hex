@@ -90,6 +90,10 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var smartQuotes: Boolean
         get() = prefs.getBoolean(SMART_QUOTES, false)
         set(value) { prefs.edit().putBoolean(SMART_QUOTES, value).apply() }
+    /** Labs › Keyboard › Capitalize selected text. Off by default. */
+    var capitalizeSelectedText: Boolean
+        get() = prefs.getBoolean("capitalizeSelectedText", false)
+        set(value) { prefs.edit().putBoolean("capitalizeSelectedText", value).apply() }
     /** Labs › Keyboard › Delete swiped words letter by letter: delete right after a swipe removes one letter
      * instead of taking the word back, as iPhone Hex's experiment (#2323). Off by default. */
     var swipeDeleteLetters: Boolean

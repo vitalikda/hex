@@ -192,6 +192,8 @@
     <string name="keyboard_tools_detail">Эмодзи, вставка, настройки и отмена в панели подсказок</string>
     <string name="tools_between_words">Инструменты клавиатуры между словами</string>
     <string name="tools_between_words_detail">Когда включены инструменты клавиатуры, после конца предложения показываются они, а не слова для начала следующего, а кнопка в начале панели меняет подсказки на инструменты. При вводе слова возвращаются.</string>
+    <string name="capitalize_selected_text">Верхний регистр для выделенного текста</string>
+    <string name="capitalize_selected_text_detail">Нажмите Shift, чтобы сделать первую букву выделенного текста заглавной. Нажмите ещё раз, чтобы перевести весь выделенный текст в верхний регистр.</string>
     <string name="smart_quotes">Типографские кавычки</string>
     <string name="smart_quotes_detail">Вводит ’ ‘ “ ” вместо \' и \"</string>
     <string name="swipe_delete_letters">Удалять слова непрерывного ввода по буквам</string>

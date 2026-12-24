@@ -154,6 +154,7 @@
     <string name="settings_privacy_policy">Privacy policy</string>
     <string name="settings_licences">Open-source licences</string>
     <string name="settings_labs">Labs</string>
+    <string name="labs_fork_features">Fork features</string>
     <string name="labs_dictation">Dictation</string>
     <!-- Labs › Dictation › Faster English dictation. Never name a speech engine or model in these. %1$d: the download's
          size in MB (ModelStore.english). -->
@@ -212,6 +213,8 @@
     <string name="keyboard_tools_detail">Emoji, paste, settings and undo in the suggestion strip</string>
     <string name="tools_between_words">Keyboard tools between words</string>
     <string name="tools_between_words_detail">With Keyboard tools on, the tools show after a sentence ends instead of words to start the next one, and a key at the start of the strip swaps the next words for the tools. Typing brings the words back.</string>
+    <string name="capitalize_selected_text">Capitalize selected text</string>
+    <string name="capitalize_selected_text_detail">Tap Shift to capitalize the first letter, uppercase the whole selection, then lowercase it.</string>
     <string name="smart_quotes">Smart quotes</string>
     <string name="smart_quotes_detail">Types ’ ‘ “ ” for \' and \"</string>
     <string name="swipe_delete_letters">Delete swiped words letter by letter</string>
