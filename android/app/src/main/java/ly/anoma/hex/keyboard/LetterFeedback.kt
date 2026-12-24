@@ -3,19 +3,22 @@ package ly.anoma.hex.keyboard
 import android.content.res.ColorStateList
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
 import ly.anoma.hex.R
 import ly.anoma.hex.speech.LetterCase
 import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
 
-/** Both callouts live inside the input window. No popup takes focus away from the editor. */
+/** Hold callouts may extend above the input window without taking focus from the editor. */
 internal class LetterFeedback(private val host: ViewGroup, private val paints: KeyPaints) {
     sealed interface Choice {
         data class Character(val text: String) : Choice
@@ -29,6 +32,11 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
         if (border) setStroke(dp(1), paints.popupRim)
     }
     private var panel: LinearLayout? = null
+    private var popup: PopupWindow? = null
+    private val detachListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) { clear() }
+    }
     // While a held key's list is open the keys behind it fade, as Gboard's do, so the list's edges never
     // sit against half a key.
     private val scrim = View(context).apply {
@@ -40,16 +48,18 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
     private var rows: List<List<Choice>> = emptyList()
     private var row = 0
     private var index = 0
-    private var left = 0
-    private var bottom = 0
-    private var cell = 0
+    private var geometry: HoldGeometry? = null
+    private var viewportLeft = 0
+    private var viewportTop = 0
     private var holding = false
     private val pad get() = dp(3)
     private val rowHeight get() = dp(36)
     val choosing get() = holding
     fun selected() = rows.getOrNull(row)?.getOrNull(index)
     fun clear() {
-        panel?.let { host.overlay.remove(it) }; panel = null; rows = emptyList(); holding = false
+        popup?.dismiss(); popup = null
+        panel?.let { host.overlay.remove(it) }; panel = null; rows = emptyList(); holding = false; geometry = null
+        host.removeOnAttachStateChangeListener(detachListener)
         if (dimmed) { host.overlay.remove(scrim); dimmed = false }
     }
     /** A key the keys were drawn again without, while its finger was down, has nothing to show a pop-up over. */
@@ -72,51 +82,93 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
      * flicks pick by direction), instead of reading away from the nearer edge. */
     private fun show(key: View, options: List<List<Choice>>, default: Int, hold: Boolean, ordered: Boolean = false) {
         clear()
-        if (host.width <= 0 || options.firstOrNull().isNullOrEmpty() || !inHost(key)) return
-        val r = Rect(0, 0, key.width, key.height); host.offsetDescendantRectToMyCoords(key, r)
-        val reverse = !ordered && hold && options.size == 1 && options[0].size > 1 && r.centerX() > host.width * .52
-        rows = if (reverse) listOf(options[0].reversed()) else options
-        holding = hold; row = 0
-        index = (if (reverse) rows[0].lastIndex - default else default).coerceIn(0, rows[0].lastIndex)
-        val columns = rows.maxOf { it.size }
+        if (key.width <= 0 || key.height <= 0 || options.firstOrNull().isNullOrEmpty() || !inHost(key)) return
+        val width = host.width - host.paddingLeft - host.paddingRight
+        val height = host.height - host.paddingTop - host.paddingBottom
+        viewportLeft = host.paddingLeft
+        viewportTop = host.paddingTop
+        val r = Rect(0, 0, key.width, key.height)
+        host.offsetDescendantRectToMyCoords(key, r)
+        r.offset(-viewportLeft, -viewportTop)
         val edge = dp(4)
-        cell = if (hold) minOf(key.width.coerceIn(dp(28), dp(38)), (host.width - 2 * (edge + pad)) / columns) else key.width + dp(6)
-        val w = cell * columns + 2 * pad; val h = rowHeight * rows.size + 2 * pad
-        left = (r.centerX() - pad - cell * index - cell / 2).coerceIn(edge, host.width - w - edge)
-        val y = (r.top - h - dp(2)).coerceAtLeast(0)
-        bottom = y + h
+        val auto = hold && !ordered && options.size == 1 && options[0].size > 1
+        val comfortableCell = dp(36)
+        val wrap = auto && shouldWrapHold(options[0].size, width - 2 * (edge + pad), comfortableCell)
+        val target = when {
+            !hold -> key.width + dp(6)
+            wrap -> key.width.coerceIn(comfortableCell, dp(38))
+            else -> key.width.coerceIn(dp(28), dp(38))
+        }
+        val menu = holdRows(options, default, wrap, auto && r.centerX() > width * .52)
+        val screenLocation = if (hold) IntArray(2).also(host::getLocationOnScreen) else null
+        val minTop = if (screenLocation != null) {
+            val visible = Rect().also(host::getWindowVisibleDisplayFrame)
+            minOf(0, visible.top - screenLocation[1] - viewportTop)
+        } else 0
+        val layout = holdGeometry(menu.rows.map { it.size }, menu.defaultIndex, width, height,
+            r.centerX(), r.top, target, rowHeight, pad, edge, dp(2), menu.alignRight, minTop) ?: return
+        rows = menu.rows
+        geometry = layout
+        holding = hold; row = 0; index = layout.defaultIndex
+        val cell = layout.cell
+        val textPixels = minOf(
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, if (hold) 21f else 27f, context.resources.displayMetrics),
+            cell.toFloat(), layout.rowHeight.toFloat(),
+        )
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = face(paints.popup, 10, true); setPadding(pad, pad, pad, pad)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = face(paints.popup, 10, true); setPadding(layout.pad, layout.pad, layout.pad, layout.pad)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         for (line in rows.asReversed()) bar.addView(LinearLayout(context).apply {
+            gravity = if (layout.alignRight) Gravity.RIGHT else Gravity.LEFT
             for (choice in line) {
                 val view = when (choice) {
                     is Choice.Character -> TextView(context).apply {
                         text = choice.text; gravity = Gravity.CENTER; setTextColor(paints.ink)
-                        useInter(500); textSize = if (hold) 21f else 27f; includeFontPadding = false
+                        useInter(500); includeFontPadding = false
+                        setTextSize(TypedValue.COMPLEX_UNIT_PX, textPixels)
                     }
                     is Choice.Edit -> FrameLayout(context).apply {
                         val icon = ImageView(context).apply { setImageResource(choice.action.iconRes) }
-                        val size = minOf(cell, dp(20))
+                        val size = minOf(cell, layout.rowHeight, dp(20))
                         addView(icon, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
                     }
                 }
                 addView(view, LinearLayout.LayoutParams(cell, -1))
             }
-        }, LinearLayout.LayoutParams(-1, rowHeight))
+        }, LinearLayout.LayoutParams(-1, layout.rowHeight))
         panel = bar; highlight()
-        bar.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
-        bar.layout(left, y, left + w, y + h)
+        bar.measure(View.MeasureSpec.makeMeasureSpec(layout.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(layout.height, View.MeasureSpec.EXACTLY))
+        val left = viewportLeft + layout.left
+        val top = viewportTop + layout.top
+        bar.layout(left, top, left + layout.width, top + layout.height)
         if (hold) { scrim.layout(0, 0, host.width, host.height); host.overlay.add(scrim); dimmed = true }
-        host.overlay.add(bar)
+        if (screenLocation != null && top < 0) {
+            val window = PopupWindow(bar, layout.width, layout.height, false).apply {
+                isTouchable = false
+                isClippingEnabled = false
+                setIsLaidOutInScreen(true)
+            }
+            try {
+                window.showAtLocation(host, Gravity.TOP or Gravity.LEFT, screenLocation[0] + left, screenLocation[1] + top)
+                popup = window
+                host.addOnAttachStateChangeListener(detachListener)
+            } catch (_: WindowManager.BadTokenException) {
+                // The input window closed before Android could attach the callout.
+                clear()
+            }
+        } else {
+            host.overlay.add(bar)
+        }
     }
     /** The finger moved to ([x], [y]) in the host's coordinates: the option under it, the nearest row's below the list. */
     fun move(x: Float, y: Float) {
         if (!holding) return
-        val nextRow = ((bottom - pad - y) / rowHeight).toInt().coerceIn(0, rows.lastIndex)
-        val next = ((x - left - pad) / cell).toInt().coerceIn(0, rows[nextRow].lastIndex)
+        val layout = geometry ?: return
+        val (nextRow, next) = layout.hit(x - viewportLeft, y - viewportTop)
         if (row != nextRow || index != next) { row = nextRow; index = next; highlight() }
     }
     private fun highlight() {
