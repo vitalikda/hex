@@ -449,6 +449,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         }
     }
     fun update() {
+        if (host.hideIdleActions) return
         // A dictation's note wins over the notice (Hex Preview's update line), which returns with the idle hint:
         // after typing, a tap or the next dictation.
         val spoken = idle && !choosing && noting
@@ -523,6 +524,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         toolClipboard.visibility = if (StripTool.Clipboard in tools) VISIBLE else GONE
         toolUndo.visibility = if (StripTool.Undo in tools) VISIBLE else GONE
         statusText.visibility = if (idle && !show && !chips && (!undo || spoken) && !noted && tools.isEmpty() && fresh == null) VISIBLE else GONE
+        menuKey.visibility = if (compact) GONE else VISIBLE
         menuKey.text = context.getString(when {
             choosing -> R.string.keyboard_menu_done
             show || shared || chips || clipKeys.isNotEmpty() -> R.string.keyboard_menu_more

@@ -37,6 +37,7 @@
     <string name="keyboard_note_low_memory">Low on memory: used standard dictation.</string>
     <string name="keyboard_cancel_dictation">Cancel dictation</string>
     <string name="keyboard_start_hands_free">Start hands-free dictation</string>
+    <string name="keyboard_start_dictation">Start dictation</string>
     <string name="keyboard_finish_dictation">Finish dictation</string>
     <string name="keyboard_undo_dictation">Undo dictation</string>
     <!-- The strip's offer of a dictation whose field went away (the app moved focus or closed it while it was transcribing):
@@ -60,6 +61,10 @@
     <string name="keyboard_menu">Hex menu</string>
     <string name="keyboard_menu_open">Hex menu</string>
     <string name="keyboard_menu_done">Done</string>
+    <string name="keyboard_text_actions">Text actions</string>
+    <string name="keyboard_quick_actions">Quick actions</string>
+    <string name="keyboard_editor_undo">Undo</string>
+    <string name="keyboard_editor_redo">Redo</string>
     <string name="keyboard_menu_more" translatable="false">⋯</string>
     <string name="keyboard_numbers_label" translatable="false">\?123</string>
     <!-- Labs › Keyboard › Arabic layout: Apple's Arabic keyboard's own labels for the same two pages. -->
@@ -75,9 +80,6 @@
     <string name="keyboard_tool_paste">Paste</string>
     <string name="keyboard_tool_copy">Copy</string>
     <string name="keyboard_tool_settings">Keyboard settings</string>
-    <string name="keyboard_quick_actions">Quick actions</string>
-    <string name="keyboard_editor_undo">Undo</string>
-    <string name="keyboard_editor_redo">Redo</string>
     <string name="keyboard_tool_undo">Undo autocorrection</string>
     <string name="keyboard_tools_show">Show keyboard tools</string>
     <string name="keyboard_tools_hide">Show suggestions</string>

@@ -5,29 +5,45 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import ly.anoma.hex.R
 import ly.anoma.hex.speech.SpeechPhase
 import ly.anoma.hex.typing.Suggestion
+import ly.anoma.hex.useInter
+import kotlin.math.roundToInt
 
 /** The keyboard's root view: the strip, then the keys or the Hex menu in their place. [compact] is Labs › Keyboard ›
  * Hardware keyboard: the strip alone, the keys left out, while a Bluetooth or USB keyboard is attached. */
-internal class KeyboardView(context: Context, private val ime: HexKeyboard, val compact: Boolean = false) : LinearLayout(context), KeyboardSurface {
+internal class KeyboardView(context: Context, private val ime: HexKeyboard, val compact: Boolean = false,
+                            val hideIdleActions: Boolean = false) : LinearLayout(context), KeyboardSurface {
     /** Labs › Keyboard › Key colors as these keys were built: another choice builds a new view. */
     val paints = KeyPaints(context, ime.feedback.drawnKeyColor)
     private val feedback = LetterFeedback(this, paints)
     /** The rows' height these keys were built at (Settings › Keyboard › Height, or Labs › Keyboard › Custom height,
      * on this screen). */
     private val size = KeySize.of(resources, ime.feedback.heightShare)
-    private val strip = StripView(context, ime, this, compact)
     private val keys = KeyPlaneView(context, ime, this, feedback, size)
+    private val strip = StripView(context, ime, this, compact)
+    private val plane = FrameLayout(context)
     private val menu: SpeechMenu
+    private val menuPanel: View
+    private var speechToast: Toast? = null
     private var phase = SpeechPhase.Idle
     val speechIdle get() = phase == SpeechPhase.Idle
     /** Where the key held for More characters was, so TalkBack's focus can go back to it. */
     private var heldAt: IntArray? = null
+    private fun refreshStripVisibility() {
+        val recordingPanel = hideIdleActions && strip.recording
+        strip.visibility = if (!keys.emojiOpen && (!hideIdleActions || recordingPanel)) VISIBLE else GONE
+        if (hideIdleActions) keys.recordingPanel(recordingPanel)
+    }
 
     init {
         orientation = VERTICAL
@@ -47,14 +63,64 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
             insets
         }
         setBackgroundColor(context.getColor(R.color.keyboard))
-        addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, strip.stripHeight))
-        addView(keys, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        if (hideIdleActions && !compact) {
+            addView(plane, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            plane.addView(keys, FrameLayout.LayoutParams(-1, -2))
+            // Cover the upper keys in place. Even a held bottom key keeps its target and coordinates.
+            strip.setBackgroundColor(context.getColor(R.color.keyboard))
+            strip.isClickable = true
+            strip.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            plane.addView(strip, FrameLayout.LayoutParams(-1, strip.stripHeight))
+        } else {
+            addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, strip.stripHeight))
+            addView(keys, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
         if (compact) keys.visibility = GONE
-        menu = SpeechMenu(context, ime, strip::title, ::closeMenu).apply { visibility = GONE }
-        addView(menu, LayoutParams(-1, keys.menuHeight))
+        val title = TextView(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPaddingRelative(dp(10), 0, dp(8), 0)
+            useInter(500); setTextColor(context.getColor(R.color.ink)); textSize = 14f
+        }
+        menu = SpeechMenu(context, ime, { text ->
+            if (hideIdleActions) title.text = text else strip.title(text)
+        }, ::closeMenu, hideIdleActions, notice = {
+            strip.shownNotice?.let { shown ->
+                StripNotice(shown.text, shown.dismissLabel, tap = {
+                    if (strip.shownNotice === shown) {
+                        strip.notice(null)
+                        shown.tap()
+                    }
+                }, dismiss = shown.dismiss)
+            }
+        }, textActionItems = { if (hideIdleActions) contextTextActions() else emptyList() })
+        menuPanel = if (hideIdleActions) LinearLayout(context).apply {
+            orientation = VERTICAL
+            val header = LinearLayout(context)
+            header.addView(ImageButton(context).apply {
+                contentDescription = context.getString(R.string.back)
+                setImageResource(R.drawable.ic_back)
+                setColorFilter(context.getColor(R.color.ink))
+                background = null
+                setOnClickListener { backInMenu() }
+            }, LayoutParams(dp(44), -1))
+            header.addView(title, LayoutParams(0, -1, 1f))
+            header.addView(TextView(context).apply {
+                text = context.getString(R.string.keyboard_menu_done)
+                setTextColor(context.getColor(R.color.ink)); useInter(550)
+                gravity = Gravity.CENTER; minimumWidth = dp(48)
+                setPaddingRelative(dp(8), 0, dp(8), 0)
+                setOnClickListener { closeMenu() }
+            }, LayoutParams(-2, -1))
+            addView(header, LayoutParams(-1, strip.stripHeight))
+            addView(menu, LayoutParams(-1, 0, 1f))
+        } else menu
+        menuPanel.visibility = GONE
+        addView(menuPanel, LayoutParams(-1, keys.menuHeight))
         status(SpeechPhase.Idle, if (compact) ime.feedback.hardwareShortcut.hint(context)
             else context.getString(R.string.keyboard_hint_hold))
     }
+
+    private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
 
     /** Whether these keys are still the size Settings asks for: a new height needs a new view. */
     fun sized(share: Float) = size.share == share
@@ -67,8 +133,14 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         val title = context.getString(R.string.keyboard_pane, page.language.label)
         if (accessibilityPaneTitle != title) accessibilityPaneTitle = title
     }
-    override fun shown(slots: List<Suggestion?>) = strip.suggestions(slots)
-    override fun undoDictation(shown: Boolean) = strip.undo(shown)
+    override fun shown(slots: List<Suggestion?>) {
+        if (!hideIdleActions) strip.suggestions(slots)
+        else if (strip.shownNotice != null && (slots.any { it?.kind == Suggestion.Kind.Typed } || ime.engine.swiping))
+            strip.notice(null)
+    }
+    override fun undoDictation(shown: Boolean) {
+        if (!hideIdleActions) strip.undo(shown)
+    }
     val hasEnterQuickActions get() = ime.feedback.enterHoldQuickActions && !compact && speechIdle &&
         !keys.emojiOpen && ime.engine.canUseQuickActions()
 
@@ -124,7 +196,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         if (actions.isEmpty()) return false
         val at = keyCenter(from)
         openMenu()
-        if (menu.visibility != VISIBLE) return false
+        if (menuPanel.visibility != VISIBLE) return false
         heldAt = at
         menu.quickActions(actions)
         return true
@@ -137,50 +209,54 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     fun inlineSuggestions(unpinned: List<View>, pinned: List<View>) =
         strip.inlineSuggestions(unpinned, pinned)
 
-    /** Emoji in place of the strip and the keys, the window's height unchanged (Gboard's panel
+    /** Emoji in place of the strip and the keys (Gboard's panel
      * replaces its toolbar too); ABC brings both back. Never in the strip without keys, which has no page for it. */
     fun openEmoji() {
         if (compact || strip.recording) return
+        val allowance = if (!hideIdleActions && strip.visibility == VISIBLE) strip.stripHeight else 0
         closeMenu(); ime.engine.clearForDictation()
-        strip.visibility = GONE; keys.openEmoji(strip.stripHeight)
+        keys.openEmoji(allowance); refreshStripVisibility()
     }
     /** Labs › Keyboard › Emoji search is open: Back leaves it. */
     val searchingEmoji get() = keys.emojiOpen && keys.searching
     fun closeEmoji() {
         if (!keys.emojiOpen) return
-        keys.closeEmoji(); strip.visibility = VISIBLE; strip.update()
+        keys.closeEmoji(); strip.update(); refreshStripVisibility()
     }
     /** The menu takes the keys' height for the page, the number row included: opening it never resizes. */
     private fun resizeMenu() {
-        val params = menu.layoutParams ?: return
+        val params = menuPanel.layoutParams ?: return
         if (params.height == keys.menuHeight) return
         params.height = keys.menuHeight
-        menu.layoutParams = params
+        menuPanel.layoutParams = params
     }
     fun openMenu() {
         if (compact || strip.recording) return
         closeEmoji()
         resizeMenu()
-        keys.visibility = GONE; menu.visibility = VISIBLE
+        if (hideIdleActions) plane.visibility = GONE else keys.visibility = GONE
+        menuPanel.visibility = VISIBLE
         strip.choosing = true; strip.menuOpened(); menu.home(); strip.update()
     }
     fun openLanguageMenu() { openMenu(); menu.language() }
     /** The strip's Clipboard tool: the menu's Clipboard page, which going back closes. */
-    fun openClipboard() { openMenu(); if (menu.visibility == VISIBLE) menu.clipboardPage(direct = true) }
+    fun openClipboard() { openMenu(); if (menuPanel.visibility == VISIBLE) menu.clipboardPage(direct = true) }
     fun openAccents(accents: List<String>, from: View) {
-        openMenu(); if (menu.visibility != VISIBLE) return
+        openMenu(); if (menuPanel.visibility != VISIBLE) return
         heldAt = keyCenter(from)
         menu.accents(accents) { accent -> closeMenu(); ime.engine.type(accent) }
     }
     private fun keyCenter(key: View) =
         IntArray(2).also(key::getLocationOnScreen).apply { this[0] += key.width / 2; this[1] += key.height / 2 }
 
-    fun backInMenu() { if (menu.visibility == VISIBLE) menu.back() }
+    fun backInMenu() { if (menuPanel.visibility == VISIBLE) menu.back() }
     /** [configure] false: the caller sets typing up next (a new field), so the keys are drawn once. */
     fun closeMenu(configure: Boolean = true) {
-        if (menu.visibility != VISIBLE) return
-        menu.visibility = GONE; keys.visibility = VISIBLE
+        if (menuPanel.visibility != VISIBLE) return
+        menuPanel.visibility = GONE
+        if (hideIdleActions) plane.visibility = VISIBLE else keys.visibility = VISIBLE
         strip.choosing = false; strip.menuClosed(); keys.refreshSpace()
+        // Reconfiguring after the Enter menu would clear a pending autocorrection undo.
         if (configure && !menu.preservesTyping) ime.engine.configureTyping(keepWord = true)
         menu.clearActionRows()
         strip.update()
@@ -205,9 +281,18 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     fun status(phase: SpeechPhase, hint: String, note: Boolean = false) {
         cue(this.phase, phase); this.phase = phase
         val idle = phase == SpeechPhase.Idle
+        if (hideIdleActions && (idle || phase == SpeechPhase.Transcribing)) keys.bottomHexCaptureEnded()
         strip.prepare(phase, hint)
-        if (!idle) { heldAt = null; closeMenu() }
-        strip.status(phase, hint, menu.visibility == VISIBLE, note)
+        if (!idle) {
+            heldAt = null; closeMenu()
+            if (hideIdleActions) closeEmoji()
+        }
+        if (hideIdleActions && idle && note && isShown) {
+            speechToast?.cancel()
+            speechToast = Toast.makeText(context, hint, Toast.LENGTH_SHORT).also { it.show() }
+        }
+        strip.status(phase, hint, menuPanel.visibility == VISIBLE, note)
+        refreshStripVisibility()
         // Keep the snapshotted paste language visible until this dictation has finished.
         if (idle) keys.refreshSpace()
         strip.update()
@@ -229,7 +314,12 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     fun setLevel(value: Float) = strip.setLevel(value)
     fun refreshSpace() = keys.refreshSpace()
     fun flushRollover() = keys.flushRollover()
-    fun cancelGestures() { strip.cancelGestures(); keys.cancelGestures() }
+    fun cancelGestures() {
+        strip.cancelGestures(); keys.cancelGestures()
+    }
     /** The editor went away: the next one starts on the letters. */
-    fun reset() { heldAt = null; closeMenu(); closeEmoji() }
+    fun reset() {
+        speechToast?.cancel(); speechToast = null
+        heldAt = null; closeMenu(); closeEmoji()
+    }
 }

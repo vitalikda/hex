@@ -214,6 +214,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val emojiSearch = remember(revision) { typing.emojiSearch }
     val emojiFavourites = remember(revision) { typing.emojiFavourites }
     val keyboardTools = remember(revision) { typing.keyboardTools }
+    val hideIdleActions = remember(revision) { typing.hideIdleActions }
     val enterHoldQuickActions = remember(revision) { typing.enterHoldQuickActions }
     val toolsBetweenWords = remember(revision) { typing.toolsBetweenWords }
     val clipboardHistory = remember(revision) { typing.clipboardHistory }
@@ -539,6 +540,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Rule()
                                 Toggle(stringResource(R.string.enter_hold_quick_actions), stringResource(R.string.enter_hold_quick_actions_detail),
                                     enterHoldQuickActions, noteLines = Int.MAX_VALUE) { typing.enterHoldQuickActions = it }
+                                Rule()
+                                Toggle(stringResource(R.string.hide_idle_actions), stringResource(R.string.hide_idle_actions_detail),
+                                    hideIdleActions, noteLines = Int.MAX_VALUE) { typing.hideIdleActions = it }
                             }
                             Label(stringResource(R.string.labs_dictation), muted = true, size = 14,
                                 mod = Modifier.padding(start = 16.dp))

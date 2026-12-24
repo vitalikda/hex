@@ -89,6 +89,8 @@ internal fun searchBoost(recent: List<String>): (String) -> Float {
  * ends the search, back to the panel. */
 internal class EmojiSearchView(context: Context, ink: Int, quiet: Int, fill: Int,
                                private val pick: (String) -> Unit, close: () -> Unit) : LinearLayout(context) {
+    companion object { const val FIELD_HEIGHT = 40f }
+
     private val density = resources.displayMetrics.density
     private fun dp(value: Float) = (value * density).roundToInt()
     private val ink = ink
@@ -145,13 +147,19 @@ internal class EmojiSearchView(context: Context, ink: Int, quiet: Int, fill: Int
         field.contentDescription = context.getString(R.string.emoji_search_hint)
     }
 
-    /** The results' height (the panel's extra height) and the field's band (the strip's height). */
-    fun size(results: Int, strip: Int) {
+    /** The results and query occupy separate bands above the typing keys. */
+    fun size(results: Int, fieldBand: Int) {
         resultsHeight = results
-        if (field.parent == null) addView(field, LayoutParams(-1, dp(40f)).apply {
-            leftMargin = dp(8f); rightMargin = dp(8f); topMargin = (strip - dp(40f)) / 2; bottomMargin = strip - dp(40f) - (strip - dp(40f)) / 2
-        }) else (field.layoutParams as LayoutParams).apply { topMargin = (strip - dp(40f)) / 2; bottomMargin = strip - dp(40f) - topMargin }
-        layoutParams = (layoutParams ?: LayoutParams(-1, 0)).also { it.height = results + strip }
+        val fieldHeight = dp(FIELD_HEIGHT)
+        val band = maxOf(fieldBand, fieldHeight)
+        val space = band - fieldHeight
+        val params = (field.layoutParams as? LayoutParams) ?: LayoutParams(-1, fieldHeight).apply {
+            leftMargin = dp(8f); rightMargin = dp(8f)
+        }
+        params.topMargin = space / 2
+        params.bottomMargin = space - params.topMargin
+        if (field.parent == null) addView(field, params) else field.layoutParams = params
+        layoutParams = (layoutParams ?: LayoutParams(-1, 0)).also { it.height = results + band }
     }
 
     fun show(text: String, emoji: List<String>, name: (String) -> String?) {

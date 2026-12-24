@@ -367,6 +367,9 @@ class HexKeyboard : InputMethodService() {
         false
     }
 
+    private fun hidesTopStrip(compact: Boolean, inputType: Int) =
+        !compact && feedback.hideIdleActions && Pad.of(inputType) == null
+
     /** The bar for the voice subtype with the lab on, or the collapsed bar, else the full keyboard. */
     private fun inputView(): View {
         bar?.removeCallbacks(pendingLeave)
@@ -378,7 +381,7 @@ class HexKeyboard : InputMethodService() {
         bar = null
         val compact = hardwareStrip()
         compactShown = compact
-        return KeyboardView(this, this, compact).also {
+        return KeyboardView(this, this, compact, hideIdleActions = hidesTopStrip(compact, fieldType.first)).also {
             it.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) = Unit
                 override fun onViewDetachedFromWindow(v: View) { viewing = false; watchClipboard() }
@@ -479,8 +482,12 @@ class HexKeyboard : InputMethodService() {
         }
         // Settings › Keyboard › Height or Labs › Keyboard › Key colors changed while a dictation ran: the new keys
         // now, before they show. Labs › Keyboard › Hardware keyboard's lab may have changed too: the strip or the keys.
-        if (view?.sized(feedback.heightShare) == false || view?.colored(feedback.drawnKeyColor) == false ||
-            (view != null && view?.compact != hardwareStrip())) setInputView(inputView())
+        // Pick up the idle-strip lab on a fresh showing, without replacing a view under a live editor restart.
+        val compact = hardwareStrip()
+        val old = view
+        val stripChanged = (!viewing || typeChanged) && old?.hideIdleActions != hidesTopStrip(compact, info.inputType)
+        if (old != null && (!old.sized(feedback.heightShare) || !old.colored(feedback.drawnKeyColor) ||
+                old.compact != compact || stripChanged)) setInputView(inputView())
         view?.cancelGestures()
         // Another type in the same box: back to its keys, as a new field opens (configureTyping draws them).
         if (typeChanged) view?.closeMenu(configure = false)
@@ -510,10 +517,16 @@ class HexKeyboard : InputMethodService() {
         inlineGeneration++
         view?.inlineSuggestions(emptyList(), emptyList())
     }
+    private fun canShowInlineSuggestions(): Boolean {
+        if (!feedback.passwordManagerSuggestions || barKind() != null) return false
+        // With a full typing keyboard and no strip, Android can offer its regular autofill UI.
+        return !hidesTopStrip(hardwareStrip(), currentInputEditorInfo?.inputType ?: fieldType.first)
+    }
+
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
         // The voice-only bar has no strip to show chips in: asking would put Android in inline mode
         // where nothing shows them, so the system's own autofill UI would never appear either.
-        if (!feedback.passwordManagerSuggestions || barKind() != null) return null
+        if (!canShowInlineSuggestions()) return null
         val density = resources.displayMetrics.density
         val strip = (if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
             KeyboardMetrics.STRIP_LANDSCAPE else KeyboardMetrics.STRIP) * density
@@ -543,8 +556,8 @@ class HexKeyboard : InputMethodService() {
     /** The service's answer. A tap lets Android fill the field; Hex never reads a login, a code or
      * a card. The unpinned chips fill the scrolling row and the pinned ones sit at its edge. */
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
-        if (!feedback.passwordManagerSuggestions || barKind() != null) return false
-        val strip = view ?: return false
+        if (!canShowInlineSuggestions()) return false
+        val strip = view?.takeUnless { it.hideIdleActions } ?: return false
         val suggestions = response.inlineSuggestions
         val split = InlineAutofill.split(suggestions.map { it.info.isPinned })
         // A new answer replaces the old row at once, then each chip appears as its inflation
@@ -647,7 +660,9 @@ class HexKeyboard : InputMethodService() {
     internal fun beginSpeech(): Boolean {
         if (engine.secure || currentInputConnection == null || !capture.canStart ||
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            view?.status(capture.phase, idleHint())
+            val hint = idleHint()
+            view?.status(capture.phase, hint, note = view?.hideIdleActions == true && !engine.secure &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             return false
         }
         engine.clearForDictation()
@@ -799,6 +814,7 @@ class HexKeyboard : InputMethodService() {
         if (voice?.collapsed == true) { if (capture.phase == SpeechPhase.Idle) voice.status(SpeechPhase.Idle, barText(SpeechPhase.Idle)); return }
         val strip = view ?: return
         waiting.offered = true
+        if (strip.hideIdleActions) return // The Hex menu offers this until it expires or the editor leaves.
         strip.notice(StripNotice(getString(R.string.keyboard_kept), getString(R.string.keyboard_kept_discard),
             tap = { insertKept(waiting) }, dismiss = { dropKept() }))
     }
@@ -835,7 +851,10 @@ class HexKeyboard : InputMethodService() {
         shortcutDown = false; shortcutHolds = false
         clearInline(); view?.reset(); view?.cancelGestures(); engine.leave(); nextEnglish = null
         if (fieldGone) capture.leave() else finishSpeech()
-        if (kept?.offered == true) { dropKept(); view?.notice(null) }
+        if (kept?.offered == true) {
+            dropKept()
+            if (view?.hideIdleActions != true) view?.notice(null)
+        }
     }
     // Labs › Keyboard › Emoji search: Back while it is open leaves the search and the panel for the letters, typing into
     // the field again, instead of hiding the keyboard. Android 13 and later deliver Back to the keyboard's window as a
