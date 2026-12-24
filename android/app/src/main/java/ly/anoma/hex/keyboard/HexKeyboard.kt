@@ -41,6 +41,7 @@ import androidx.autofill.inline.common.TextViewStyle
 import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import kotlin.math.roundToInt
+import ly.anoma.hex.preferences.PortableStore
 import ly.anoma.hex.BuildConfig
 import ly.anoma.hex.MainActivity
 import ly.anoma.hex.R
@@ -165,7 +166,11 @@ class HexKeyboard : InputMethodService() {
     }
     /** Labs › Keyboard › Emoji search's index, read the first time a search opens. */
     internal val emojiSearchIndex by lazy { EmojiSearchIndex(assets, words) }
-    private val typingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    private val typingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+        typingPreferenceChanged(PortableStore.settingKey(changed))
+    }
+
+    private fun typingPreferenceChanged(key: String?) {
         if (key == TypingPreferences.SUGGEST_SWEAR_WORDS) engine.swearWordsChanged()
         if (key == TypingPreferences.KEY_COLORS || key == TypingPreferences.KEY_COLOR) recolor()
         if (key == TypingPreferences.NUMBER_ROW) engine.numberRowChanged()
@@ -199,6 +204,16 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.CLIPBOARD_HISTORY) clipKeeper.sync()
         if (key == TypingPreferences.OFFER_COPIED || key == TypingPreferences.CLIPBOARD_HISTORY ||
             key == TypingPreferences.CLIPBOARD_KEYS) view?.toolsChanged()
+    }
+    private val importedPreferencesChanged: (Set<String>) -> Unit = { keys ->
+        keys.asSequence()
+            .filter { it.startsWith("typing.") && it !in importedLayoutKeys }
+            .map { it.removePrefix("typing.") }
+            .forEach(::typingPreferenceChanged)
+        if (keys.any { it in importedLayoutKeys }) {
+            engine.layoutChanged()
+            view?.refreshSpace()
+        }
     }
     // The strip's Paste tool comes and goes with the clipboard (Labs › Keyboard › Keyboard tools): the
     // listener exists only while the lab is on and the input view is shown.
@@ -286,6 +301,7 @@ class HexKeyboard : InputMethodService() {
         setTheme(R.style.HexIme)
         super.onCreate()
         getSharedPreferences("typing", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(typingChanged)
+        PortableStore.get(this).addListener(importedPreferencesChanged)
         contentResolver.registerContentObserver(UserDictionary.Words.CONTENT_URI, true, dictionaryChanged)
         capture = MicCapture(applicationContext, LocalSpeech(applicationContext), DictationPlace.Keyboard, update = ::showStatus, meter = ::showLevel,
             insert = ::commitSpeech)
@@ -902,6 +918,7 @@ class HexKeyboard : InputMethodService() {
     override fun onDestroy() {
         dropKept()
         getSharedPreferences("typing", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(typingChanged)
+        PortableStore.get(this).removeListener(importedPreferencesChanged)
         contentResolver.unregisterContentObserver(dictionaryChanged); words.shutdownNow()
         viewing = false; watchClipboard()
         clipKeeper.stop()
@@ -911,6 +928,11 @@ class HexKeyboard : InputMethodService() {
     }
 
     private companion object {
+        val importedLayoutKeys = setOf(
+            "typing.layout", "typing.arabicLayout", "typing.koreanLayout", "typing.quickLayoutSwipe",
+            "typing.quickLayouts", "speech.spoken",
+        )
+
         /** A failed voice-only dictation's note stays this long before the keyboard comes back. */
         const val VOICE_NOTE_MS = 1_200L
         /** How long a dictation whose field went away waits, in memory only, to be offered. */

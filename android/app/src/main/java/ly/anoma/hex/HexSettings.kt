@@ -152,6 +152,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     // The activity and the IME write the same preferences.
     // Observe them even while trying the keyboard inside this page.
     var revision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(context) {
+        ly.anoma.hex.preferences.PortableStore.get(context).revision.collect { revision++ }
+    }
     DisposableEffect(context) {
         val stores = listOf("speech", "typing", AdaptiveTouchStore.FILE, ModelChoiceStore.FILE).map { context.getSharedPreferences(it, Context.MODE_PRIVATE) }
         val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> revision++ }
@@ -530,6 +533,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Toggle(stringResource(R.string.letter_hold_editing),
                                     stringResource(R.string.letter_hold_editing_detail),
                                     letterHoldEditing, noteLines = Int.MAX_VALUE) { typing.letterHoldEditing = it }
+                                Rule()
+                                PreferenceTransferRows(typing, revision)
                             }
                             Label(stringResource(R.string.labs_dictation), muted = true, size = 14,
                                 mod = Modifier.padding(start = 16.dp))
