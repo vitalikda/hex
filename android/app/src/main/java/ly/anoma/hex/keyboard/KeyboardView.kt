@@ -1,7 +1,6 @@
 package ly.anoma.hex.keyboard
 
 import android.content.Context
-import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -70,6 +69,66 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     }
     override fun shown(slots: List<Suggestion?>) = strip.suggestions(slots)
     override fun undoDictation(shown: Boolean) = strip.undo(shown)
+    val hasEnterQuickActions get() = ime.feedback.enterHoldQuickActions && !compact && speechIdle &&
+        !keys.emojiOpen && ime.engine.canUseQuickActions()
+
+    private fun contextTextActions(): List<Pair<Int, () -> Unit>> {
+        val engine = ime.engine
+        if (engine.secure) return emptyList()
+        val generation = engine.editorGeneration
+        return buildList {
+            if (engine.canUndoDictation) add(R.string.keyboard_undo_dictation to engine::undoDictation)
+            if (engine.canUndoAutocorrection) add(R.string.keyboard_tool_undo to engine::undoAutocorrection)
+            ime.pendingInsertion()?.let { add(R.string.keyboard_kept to it) }
+        }.map { (title, action) -> title to {
+            if (generation == engine.editorGeneration && !engine.secure) action()
+        } }
+    }
+
+    private fun enterQuickActions(): List<Pair<Int, () -> Unit>> {
+        if (!hasEnterQuickActions) return emptyList()
+        val engine = ime.engine
+        val generation = engine.editorGeneration
+        return buildList {
+            if (engine.emojiAvailable) add(R.string.keyboard_emoji to ::openEmoji)
+            if (ime.feedback.clipboardHistory) add(R.string.keyboard_menu_clipboard to ::openClipboard)
+            add(R.string.keyboard_editor_undo to { engine.editorHistory(redo = false, generation); Unit })
+            add(R.string.keyboard_editor_redo to { engine.editorHistory(redo = true, generation); Unit })
+            addAll(contextTextActions())
+        }.map { (title, action) ->
+            title to { if (generation == engine.editorGeneration && hasEnterQuickActions) action() }
+        }
+    }
+
+    fun showEnterQuickActions(from: View) {
+        val actions = enterQuickActions().toMap()
+        if (actions.isEmpty()) return
+        val primary = listOf(
+            R.string.keyboard_emoji to R.drawable.ic_emoji,
+            R.string.keyboard_menu_clipboard to R.drawable.ic_clipboard,
+            R.string.keyboard_editor_undo to R.drawable.ic_undo,
+            R.string.keyboard_editor_redo to R.drawable.ic_redo,
+        ).map { (label, icon) ->
+            actions[label]?.let { LetterFeedback.Choice.QuickAction(icon, it) } ?: LetterFeedback.Choice.Empty
+        }
+        val context = listOf(
+            R.string.keyboard_undo_dictation to R.drawable.ic_undo_dictation,
+            R.string.keyboard_tool_undo to R.drawable.ic_undo_correction,
+            R.string.keyboard_kept to R.drawable.ic_paste,
+        ).mapNotNull { (label, icon) -> actions[label]?.let { LetterFeedback.Choice.QuickAction(icon, it) } }
+        feedback.holdActions(from, listOf(primary, context).filter { it.isNotEmpty() })
+    }
+
+    fun openEnterQuickActions(from: View): Boolean {
+        val actions = enterQuickActions()
+        if (actions.isEmpty()) return false
+        val at = keyCenter(from)
+        openMenu()
+        if (menu.visibility != VISIBLE) return false
+        heldAt = at
+        menu.quickActions(actions)
+        return true
+    }
     override fun toolsChanged() = strip.update()
     fun notice(notice: StripNotice?) = strip.notice(notice)
     /** The strip's notice showing now, if any. */
@@ -110,24 +169,35 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     fun openClipboard() { openMenu(); if (menu.visibility == VISIBLE) menu.clipboardPage(direct = true) }
     fun openAccents(accents: List<String>, from: View) {
         openMenu(); if (menu.visibility != VISIBLE) return
-        heldAt = IntArray(2).also(from::getLocationInWindow).let { intArrayOf(it[0] + from.width / 2, it[1] + from.height / 2) }
+        heldAt = keyCenter(from)
         menu.accents(accents) { accent -> closeMenu(); ime.engine.type(accent) }
     }
+    private fun keyCenter(key: View) =
+        IntArray(2).also(key::getLocationOnScreen).apply { this[0] += key.width / 2; this[1] += key.height / 2 }
+
     fun backInMenu() { if (menu.visibility == VISIBLE) menu.back() }
     /** [configure] false: the caller sets typing up next (a new field), so the keys are drawn once. */
     fun closeMenu(configure: Boolean = true) {
         if (menu.visibility != VISIBLE) return
         menu.visibility = GONE; keys.visibility = VISIBLE
         strip.choosing = false; strip.menuClosed(); keys.refreshSpace()
-        if (configure) ime.engine.configureTyping(keepWord = true)
+        if (configure && !menu.preservesTyping) ime.engine.configureTyping(keepWord = true)
+        menu.clearActionRows()
         strip.update()
         // TalkBack's focus goes back to the key that was held, as on Gboard, not to the first suggestion.
         // By place: typing on a symbol page draws its keys again.
         val at = heldAt ?: return
         heldAt = null
         keys.doOnPreDraw {
-            fun find(v: View): View? = if (v is KeyCap && v.isShown && Rect().also { v.getGlobalVisibleRect(it) }.contains(at[0], at[1])) v
-                else (v as? ViewGroup)?.children?.firstNotNullOfOrNull(::find)
+            fun find(v: View): View? {
+                if (!v.isShown) return null
+                if (v is KeyCap) {
+                    val origin = IntArray(2).also(v::getLocationOnScreen)
+                    return v.takeIf { at[0] in origin[0] until origin[0] + v.width &&
+                        at[1] in origin[1] until origin[1] + v.height }
+                }
+                return (v as? ViewGroup)?.children?.firstNotNullOfOrNull(::find)
+            }
             find(keys)?.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
         }
     }

@@ -7,6 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HoldGeometryTest {
+    @Test fun strictActionHitRejectsPaddingAndUnevenRowGaps() {
+        val geometry = HoldGeometry(listOf(3, 1), 10, 20, 30, 40, 3, 0, true)
+        assertNull(geometry.strictHit(11f, 25f))
+        assertNull(geometry.strictHit(20f, 30f))
+        assertEquals(1 to 0, geometry.strictHit(75f, 30f))
+        assertEquals(0 to 0, geometry.strictHit(14f, 65f))
+        assertNull(geometry.strictHit(103f, 65f))
+        assertNull(geometry.strictHit(75f, 103f))
+    }
+
     @Test fun wrappingCapsWideMenusAndStillUsesAvailableWidth() {
         assertEquals(true, shouldWrapHold(9, 500, 36))
         assertEquals(false, shouldWrapHold(5, 180, 36))

@@ -375,7 +375,16 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         enterKey = caps.cap("", context.getString(R.string.keyboard_return), modifier, 17f, ime.engine::enter)
         enterKey.sound = AudioManager.FX_KEYPRESS_RETURN
         enterKey.textEntry = false
-        typesOnLift(enterKey, preview = { null }, holds = { emptyList() }, type = { enterKey.performClick() })
+        typesOnLift(enterKey, preview = { null }, holds = { emptyList() }, type = { enterKey.performClick() },
+            menuHold = { host.hasEnterQuickActions })
+        enterKey.editingActionLabel = context.getString(R.string.keyboard_quick_actions)
+        enterKey.editingAction = {
+            if (!host.hasEnterQuickActions) null else {
+                val generation = ime.engine.editorGeneration
+                val open: () -> Boolean = { ime.engine.editorGeneration == generation && host.openEnterQuickActions(enterKey) }
+                open
+            }
+        }
         enterIcon.setImageResource(R.drawable.ic_enter)
         enterIcon.imageTintList = ColorStateList.valueOf(ink)
         enterKey.face.addView(enterIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
@@ -998,38 +1007,53 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
      * dictates as the Hex key held does, finished as it lifts, and types nothing (SwiftKey layout's comma). */
     private fun typesOnLift(k: KeyCap, preview: () -> String?, holds: () -> List<List<String>>, default: () -> Int = { 0 },
                             swipes: Boolean = false, down: (MotionEvent) -> Unit = {}, type: (String?) -> Unit, done: () -> Unit = {},
-                            editAction: LetterHoldAction? = null, ordered: () -> Boolean = { false }, flicks: () -> Boolean = { false }, talks: () -> Boolean = { false }) {
+                            editAction: LetterHoldAction? = null, ordered: () -> Boolean = { false }, flicks: () -> Boolean = { false }, talks: () -> Boolean = { false }, menuHold: () -> Boolean = { false }) {
         var activePointer = MotionEvent.INVALID_POINTER_ID
         var downX = 0f
         var downY = 0f
         var generation = 0L
-        fun finish(): Boolean {
+        var enterHeld = false
+        fun finish(released: Boolean = false): Boolean {
             // The key types: its touch is no swipe any more.
             if (strokeKey === k && swipe == null) forgetStroke()
-            val option = if (feedback.choosing) feedback.selected() else null
+            val choosing = feedback.choosing
+            val option = if (choosing) feedback.selected() else null
             val pressed = k.isPressed; k.isPressed = false; clearCallout()
             if (pressed) when (option) {
+                is LetterFeedback.Choice.QuickAction -> if (released) option.run()
+                LetterFeedback.Choice.Empty -> Unit
                 is LetterFeedback.Choice.Edit -> ime.engine.performLetterHoldAction(option.action, generation)
                 is LetterFeedback.Choice.Character -> type(option.text)
-                null -> type(null)
+                null -> if (!enterHeld) type(null)
             }
+            val wasEnterHeld = enterHeld; enterHeld = false
             done()
-            return pressed && option == null
+            return pressed && option == null && !wasEnterHeld
         }
         fun liftPointer(v: View, e: MotionEvent) {
             when {
                 talkingKey === k -> { talkingKey = null; v.isPressed = false; ime.finishSpeech(); done() }
                 swipes && strokeKey === k && swipe != null -> { roll.up(k); strokeMoved(k, e); finishSwipe(); done() }
-                else -> { if (strokeKey === k) forgetStroke(); if (roll.up(k) && finish()) k.typedOnLift() }
+                else -> {
+                    if (strokeKey === k) forgetStroke()
+                    if (enterHeld && feedback.choosing) {
+                        val (hx, hy) = inHost(v, e.getX(e.actionIndex), e.getY(e.actionIndex))
+                        feedback.move(hx, hy)
+                    }
+                    if (roll.up(k) && finish(released = true)) k.typedOnLift()
+                }
             }
         }
         k.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 // A second finger on the same key is a second press: the first types now.
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && enterHeld)
+                        return@setOnTouchListener true
                     // A second finger on a swiping key: the swipe's word goes in first.
                     if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && strokeKey === k && swipe != null) { roll.up(k); finishSwipe() }
                     if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && roll.up(k)) finish()
+                    enterHeld = false
                     val idx = e.actionIndex
                     activePointer = e.getPointerId(idx)
                     downX = e.getX(idx)
@@ -1051,6 +1075,16 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                             if (v.isPressed && ime.beginSpeech()) { talkingKey = k; roll.up(k); clearCallout() }
                         }
                         postDelayed(pendingTalk!!, KeyboardMetrics.TALK_HOLD_MS)
+                    } else if (menuHold()) {
+                        pendingAccents = Runnable {
+                            if (!v.isPressed || !v.isShown || beganIn != ime.engine.editorGeneration)
+                                return@Runnable
+                            // Keep owning this touch, but consume Enter even if the popup cannot open.
+                            enterHeld = true
+                            clearCallout()
+                            host.showEnterQuickActions(k.face)
+                        }
+                        postDelayed(pendingAccents!!, ime.feedback.holdKeysMillis)
                     } else if (offeredAction != null || !options.firstOrNull().isNullOrEmpty()) {
                         pendingAccents = Runnable {
                             if (!v.isPressed || !k.isAttachedToWindow || !k.isShown) return@Runnable
@@ -1105,6 +1139,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     activePointer = MotionEvent.INVALID_POINTER_ID
+                    enterHeld = false
                     if (talkingKey === k) {
                         // As the Hex key's: the keyboard going away under the finger finishes, a cancel with it up discards.
                         talkingKey = null; v.isPressed = false

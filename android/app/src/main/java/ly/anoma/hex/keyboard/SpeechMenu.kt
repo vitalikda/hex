@@ -22,6 +22,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         Home(R.string.keyboard_menu), Style(R.string.keyboard_menu_style), Language(R.string.keyboard_menu_language),
         NextDictation(R.string.keyboard_menu_next_dictation), Feedback(R.string.keyboard_menu_feedback),
         Accents(R.string.keyboard_menu_accents), Clipboard(R.string.keyboard_menu_clipboard),
+        QuickActions(R.string.keyboard_quick_actions),
     }
     private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private var page = Page.Home
@@ -36,7 +37,16 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
     private fun onOff(on: Boolean) = s(if (on) R.string.keyboard_on else R.string.keyboard_off)
     private val chosen get() = s(R.string.keyboard_menu_chosen)
     fun home() = show(Page.Home)
+    fun quickActions(actions: List<Pair<Int, () -> Unit>>) {
+        show(Page.QuickActions)
+        actionRows(actions)
+    }
     fun language() = show(Page.Language)
+    val preservesTyping get() = page == Page.QuickActions
+    fun clearActionRows() { if (preservesTyping) body.removeAllViews() }
+    private fun actionRows(actions: List<Pair<Int, () -> Unit>>) {
+        actions.forEach { (label, action) -> row(s(label), "") { close(); action() } }
+    }
     fun accents(values: List<String>, pick: (String) -> Unit) {
         page = Page.Accents; title(s(page.title)); body.removeAllViews(); scrollTo(0, 0)
         values.forEach { v -> row(v, "") { pick(v) } }
@@ -51,7 +61,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
         return s(R.string.keyboard_menu_automatic) + if (choices) " · " + among.joinToString(s(R.string.language_list_separator)) { it.label } else ""
     }
     /** More characters came from a key, so going back leaves the menu. */
-    fun back() { if (page == Page.Home || page == Page.Accents || page == Page.Clipboard && direct) close() else home() }
+    fun back() { if (page == Page.Home || page == Page.Accents || page == Page.QuickActions || page == Page.Clipboard && direct) close() else home() }
     fun clipboardPage(direct: Boolean) {
         this.direct = direct; clipboard.holding = null; clipboard.clearing = false; show(Page.Clipboard)
     }
@@ -117,7 +127,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
                     ime.nextEnglish = english; close()
                 }
             }
-            Page.Accents -> Unit
+            Page.Accents, Page.QuickActions -> Unit
             Page.Clipboard -> clipboard.fill()
         }
     }

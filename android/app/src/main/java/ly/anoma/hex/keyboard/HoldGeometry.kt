@@ -45,6 +45,14 @@ internal data class HoldGeometry(
     val height = lengths.size * rowHeight + 2 * pad
     fun rowLeft(row: Int): Int = left + if (alignRight) width - pad - lengths[row] * cell else pad
 
+    fun strictHit(x: Float, y: Float): Pair<Int, Int>? {
+        if (y < top + pad || y >= top + pad + lengths.size * rowHeight) return null
+        val row = lengths.lastIndex - ((y - top - pad) / rowHeight).toInt()
+        val start = rowLeft(row)
+        if (x < start || x >= start + lengths[row] * cell) return null
+        return row to ((x - start) / cell).toInt()
+    }
+
     fun hit(x: Float, y: Float): Pair<Int, Int> {
         val fromTop = ((y - top - pad) / rowHeight).toInt().coerceIn(0, lengths.lastIndex)
         val row = lengths.lastIndex - fromTop
