@@ -134,7 +134,14 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private var originX = 0f
     private var originY = 0f
     private val slide = 10 * density
-    private val hold = Runnable { if (tracking) held = ime.beginSpeech() }
+    private val handsFree = HandsFreeHold(hexKey, host.paints)
+    private var pointerId = MotionEvent.INVALID_POINTER_ID
+    private val hold = Runnable {
+        if (tracking) {
+            held = ime.beginSpeech()
+            if (held && !compact) handsFree.show()
+        }
+    }
 
     init {
         // Everything centres on the line Gboard's toolbar icons sit on, a little above the middle.
@@ -311,33 +318,42 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     }
 
     private fun hexTouch(v: View, e: MotionEvent): Boolean {
+        fun finish(index: Int) {
+            removeCallbacks(hold); v.isPressed = false
+            if (held) {
+                if (!handsFree.release(e.getRawX(index), e.getRawY(index))) ime.finishSpeech()
+            } else if (tracking) v.performClick()
+            held = false; tracking = false; pointerId = MotionEvent.INVALID_POINTER_ID
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 host.flushRollover()
-                held = false; tracking = true; originX = e.x; originY = e.y; v.isPressed = true
+                held = false; tracking = true; pointerId = e.getPointerId(0)
+                originX = e.x; originY = e.y; v.isPressed = true
                 if (!recording) postDelayed(hold, 350)
             }
             MotionEvent.ACTION_MOVE -> if (tracking) {
-                if (recording) {
-                    val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-                    if (e.x < -slop || e.x > v.width + slop || e.y < -slop || e.y > v.height + slop) {
+                val index = e.findPointerIndex(pointerId)
+                if (index >= 0) {
+                    val x = e.getX(index); val y = e.getY(index)
+                    if (held) handsFree.move(e.getRawX(index), e.getRawY(index))
+                    else if (recording) {
+                        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                        if (x < -slop || x > v.width + slop || y < -slop || y > v.height + slop) {
+                            tracking = false; v.isPressed = false
+                        }
+                    } else if (hypot(originX - x, originY - y) > slide) {
+                        removeCallbacks(hold); host.openMenu()
                         tracking = false; v.isPressed = false
                     }
-                } else if (!held && hypot(originX - e.x, originY - e.y) > slide) {
-                    removeCallbacks(hold); host.openMenu()
-                    tracking = false; v.isPressed = false
                 }
             }
-            MotionEvent.ACTION_UP -> {
-                removeCallbacks(hold); v.isPressed = false
-                if (held) ime.finishSpeech() else if (tracking) v.performClick()
-                held = false; tracking = false
-            }
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP ->
+                if (e.getPointerId(e.actionIndex) == pointerId) finish(e.actionIndex)
             MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(hold)
-                // A cancelled hold that discards plays Labs › Dictation sounds' cancel sound, as ✕ does: it is a discard.
+                removeCallbacks(hold); handsFree.clear()
                 if (held) { if (DictationField.cancelledHoldFinishes(ime.isInputViewShown && isShown)) ime.finishSpeech() else ime.cancelSpeech() }
-                held = false; tracking = false; v.isPressed = false
+                held = false; tracking = false; pointerId = MotionEvent.INVALID_POINTER_ID; v.isPressed = false
             }
         }
         return true
@@ -541,6 +557,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         val wasIdle = idleRow.visibility == VISIBLE
         idle = phase == SpeechPhase.Idle
         val processing = phase == SpeechPhase.Transcribing
+        if ((idle || processing) && held) cancelGestures()
         if (!menuVisible) { statusText.isClickable = false; menuKey.text = context.getString(R.string.keyboard_menu_open); statusText.text = hint }
         if (idle != wasIdle) showIdle(idle)
         spinner.visibility = if (processing) VISIBLE else GONE
@@ -591,6 +608,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
 
     fun cancelGestures() {
         removeCallbacks(hold)
+        handsFree.clear(); pointerId = MotionEvent.INVALID_POINTER_ID
         held = false; tracking = false
         hexKey.isPressed = false
     }
