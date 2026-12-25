@@ -87,6 +87,8 @@ Five unit tests passed in each of the debug and release variants. Home, the four
 
 ## Build and run
 
+For local keyboard smoke tests, see the [headless emulator setup](emulator.md).
+
 Use JDK 21, SDK platform 36, NDK 27.2.12479018 and CMake 3.22.1. The Play packaging checks use Build Tools 36.0.0 and bundletool 1.18.3. From the synced `android/` directory, with an ARM64 emulator or phone running:
 
 ```sh
