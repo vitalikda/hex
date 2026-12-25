@@ -101,6 +101,10 @@ internal class TypingPreferences(
     var keyboardTools: Boolean
         get() = portableBoolean(KEYBOARD_TOOLS, false)
         set(value) { portableEdit(KEYBOARD_TOOLS) { it.putBoolean(KEYBOARD_TOOLS, value) } }
+    /** Labs › Keyboard › Hold Enter for quick actions. Off by default. */
+    var enterHoldQuickActions: Boolean
+        get() = portableBoolean(ENTER_HOLD_QUICK_ACTIONS, false)
+        set(value) { portableEdit(ENTER_HOLD_QUICK_ACTIONS) { it.putBoolean(ENTER_HOLD_QUICK_ACTIONS, value) } }
     /** Labs › Keyboard › Keyboard tools between words: with Keyboard tools on, the tools take the strip's line after a
      * sentence ends, and a key at the strip's start swaps next words for them ([ly.anoma.hex.keyboard.KeyboardTools],
      * #3235). Off by default. */
@@ -437,6 +441,7 @@ internal class TypingPreferences(
         const val EMOJI_FAVOURITES = "emojiFavourites"
         const val PINNED_EMOJI = "pinnedEmoji"
         const val KEYBOARD_TOOLS = "keyboardTools"
+        const val ENTER_HOLD_QUICK_ACTIONS = "enterHoldQuickActions"
         const val TOOLS_BETWEEN_WORDS = "toolsBetweenWords"
         const val LETTER_HOLD_EDITING = "letterHoldEditing"
         const val SMART_QUOTES = "smartQuotes"

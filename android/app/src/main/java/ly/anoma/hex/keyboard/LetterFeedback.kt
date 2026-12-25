@@ -23,6 +23,8 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
     sealed interface Choice {
         data class Character(val text: String) : Choice
         data class Edit(val action: LetterHoldAction) : Choice
+        data class QuickAction(val icon: Int, val run: () -> Unit) : Choice
+        data object Empty : Choice
     }
 
     private val context = host.context
@@ -52,13 +54,14 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
     private var viewportLeft = 0
     private var viewportTop = 0
     private var holding = false
+    private var strict = false
     private val pad get() = dp(3)
     private val rowHeight get() = dp(36)
     val choosing get() = holding
     fun selected() = rows.getOrNull(row)?.getOrNull(index)
     fun clear() {
         popup?.dismiss(); popup = null
-        panel?.let { host.overlay.remove(it) }; panel = null; rows = emptyList(); holding = false; geometry = null
+        panel?.let { host.overlay.remove(it) }; panel = null; rows = emptyList(); holding = false; strict = false; geometry = null
         host.removeOnAttachStateChangeListener(detachListener)
         if (dimmed) { host.overlay.remove(scrim); dimmed = false }
     }
@@ -78,9 +81,13 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
              action: LetterHoldAction? = null, baseLetter: String? = null) {
         show(key, holdChoices(options, default, action, baseLetter), default, true, ordered)
     }
+    fun holdActions(key: View, actions: List<List<Choice>>) {
+        // Anchor the last primary slot near Enter. Optional entries must not move the other icons.
+        show(key, actions, actions.first().lastIndex, true, ordered = true, strictActions = true)
+    }
     /** [ordered]: a one-row list keeps its order left to right wherever the key is (SwiftKey layout's period, whose
      * flicks pick by direction), instead of reading away from the nearer edge. */
-    private fun show(key: View, options: List<List<Choice>>, default: Int, hold: Boolean, ordered: Boolean = false) {
+    private fun show(key: View, options: List<List<Choice>>, default: Int, hold: Boolean, ordered: Boolean = false, strictActions: Boolean = false) {
         clear()
         if (key.width <= 0 || key.height <= 0 || options.firstOrNull().isNullOrEmpty() || !inHost(key)) return
         val width = host.width - host.paddingLeft - host.paddingRight
@@ -109,7 +116,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
             r.centerX(), r.top, target, rowHeight, pad, edge, dp(2), menu.alignRight, minTop) ?: return
         rows = menu.rows
         geometry = layout
-        holding = hold; row = 0; index = layout.defaultIndex
+        holding = hold; strict = strictActions; row = 0; index = if (strict) -1 else layout.defaultIndex
         val cell = layout.cell
         val textPixels = minOf(
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, if (hold) 21f else 27f, context.resources.displayMetrics),
@@ -130,8 +137,10 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
                         useInter(500); includeFontPadding = false
                         setTextSize(TypedValue.COMPLEX_UNIT_PX, textPixels)
                     }
-                    is Choice.Edit -> FrameLayout(context).apply {
-                        val icon = ImageView(context).apply { setImageResource(choice.action.iconRes) }
+                    Choice.Empty -> View(context)
+                    is Choice.Edit, is Choice.QuickAction -> FrameLayout(context).apply {
+                        val resource = when (choice) { is Choice.Edit -> choice.action.iconRes; is Choice.QuickAction -> choice.icon; else -> error("icon") }
+                        val icon = ImageView(context).apply { setImageResource(resource) }
                         val size = minOf(cell, layout.rowHeight, dp(20))
                         addView(icon, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
                     }
@@ -168,7 +177,8 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
     fun move(x: Float, y: Float) {
         if (!holding) return
         val layout = geometry ?: return
-        val (nextRow, next) = layout.hit(x - viewportLeft, y - viewportTop)
+        val hit = if (strict) layout.strictHit(x - viewportLeft, y - viewportTop) else layout.hit(x - viewportLeft, y - viewportTop)
+        val (nextRow, next) = hit?.takeUnless { (r, c) -> rows[r][c] == Choice.Empty } ?: (0 to -1)
         if (row != nextRow || index != next) { row = nextRow; index = next; highlight() }
     }
     private fun highlight() {

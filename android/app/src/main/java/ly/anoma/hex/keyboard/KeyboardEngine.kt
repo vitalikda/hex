@@ -1211,17 +1211,21 @@ internal class KeyboardEngine(
         }
         if (w != null && w.token.isNotEmpty()) showSuggestions(w) else showStrip(emptyList())
     }
-    fun canUseLetterHoldActions(): Boolean =
-        feedback.letterHoldEditing && !secure && !keyEventEditor && !symbols && pad == null &&
-            emojiQuery == null && editor != null && target.connected
+    fun canUseQuickActions(): Boolean =
+        !secure && !keyEventEditor && pad == null && emojiQuery == null && editor != null && target.connected
+
+    fun canUseLetterHoldActions(): Boolean = feedback.letterHoldEditing && !symbols && canUseQuickActions()
+
+    fun editorHistory(redo: Boolean, generation: Long): Boolean {
+        if (generation != editorGeneration || !canUseQuickActions()) return false
+        val id = if (redo) android.R.id.redo else android.R.id.undo
+        return target.performContextMenuAction(id).also { if (it) editorContextChanged() }
+    }
 
     fun performLetterHoldAction(action: LetterHoldAction, generation: Long): Boolean {
         if (generation != editorGeneration || !canUseLetterHoldActions()) return false
         return when (action) {
-            LetterHoldAction.UNDO, LetterHoldAction.REDO -> {
-                val id = if (action == LetterHoldAction.UNDO) android.R.id.undo else android.R.id.redo
-                target.performContextMenuAction(id).also { if (it) editorContextChanged() }
-            }
+            LetterHoldAction.UNDO, LetterHoldAction.REDO -> editorHistory(action == LetterHoldAction.REDO, generation)
             LetterHoldAction.SELECT_ALL -> {
                 endComposing()
                 target.performContextMenuAction(android.R.id.selectAll).also { if (it) editorContextChanged() }
@@ -1412,6 +1416,8 @@ internal class KeyboardEngine(
         if (expectedCaret >= 0) recordExpectedCaret(expectedCaret + last.original.length - last.committed.length)
         return true
     }
+
+    val canUndoDictation get() = dictated != null
 
     /** Undo dictation: the last dictation goes, if it is still right before the cursor with nothing selected. */
     fun undoDictation() {

@@ -802,6 +802,14 @@ class HexKeyboard : InputMethodService() {
         strip.notice(StripNotice(getString(R.string.keyboard_kept), getString(R.string.keyboard_kept_discard),
             tap = { insertKept(waiting) }, dismiss = { dropKept() }))
     }
+    /** Recheck both the offer and the editor before an action from an already-open menu is used. */
+    internal fun pendingInsertion(): (() -> Unit)? {
+        val waiting = kept?.takeIf { it.offered } ?: return null
+        if (!DictationField.offersKept(waiting.app, currentInputEditorInfo?.packageName, engine.secure)) return null
+        val generation = engine.editorGeneration
+        val offer = java.lang.ref.WeakReference(waiting)
+        return { if (generation == engine.editorGeneration) offer.get()?.let(::insertKept) }
+    }
     private fun insertKept(waiting: Kept) {
         if (kept !== waiting) return
         dropKept()

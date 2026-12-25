@@ -65,6 +65,7 @@ internal object PreferenceTransfer {
         typing(TypingPreferences.EMOJI_SUGGESTIONS, R.string.emoji_suggestions) { it.emojiSuggestions },
         typing(TypingPreferences.EMOJI_SEARCH, R.string.emoji_search) { it.emojiSearch },
         typing(TypingPreferences.KEYBOARD_TOOLS, R.string.keyboard_tools) { it.keyboardTools },
+        typing(TypingPreferences.ENTER_HOLD_QUICK_ACTIONS, R.string.enter_hold_quick_actions) { it.enterHoldQuickActions },
         typing(TypingPreferences.SMART_QUOTES, R.string.smart_quotes) { it.smartQuotes },
         typing("capitalizeSelectedText", R.string.capitalize_selected_text) { it.capitalizeSelectedText },
         typing(TypingPreferences.LETTER_HOLD_EDITING, R.string.letter_hold_editing) { it.letterHoldEditing },
