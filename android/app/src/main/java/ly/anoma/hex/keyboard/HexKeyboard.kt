@@ -171,6 +171,7 @@ class HexKeyboard : InputMethodService() {
     }
 
     private fun typingPreferenceChanged(key: String?) {
+        if (key == TypingPreferences.RUSSIAN_SWIPE || key == "swipe") engine.cancelSwipe()
         if (key == TypingPreferences.SUGGEST_SWEAR_WORDS) engine.swearWordsChanged()
         if (key == TypingPreferences.KEY_COLORS || key == TypingPreferences.KEY_COLOR) recolor()
         if (key == TypingPreferences.NUMBER_ROW) engine.numberRowChanged()

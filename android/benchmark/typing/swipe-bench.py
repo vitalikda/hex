@@ -15,7 +15,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ANDROID = HERE.parents[1]
 MODELS = ANDROID / 'app/src/main/assets/typing'
-LANGUAGES = ['en', 'es', 'de', 'nb', 'fr', 'it', 'pt']
+LANGUAGES = ['en', 'es', 'de', 'nb', 'fr', 'it', 'pt', 'ru']
 
 
 def paths(lang, noise, out):
@@ -80,6 +80,24 @@ def main():
             else:
                 report = subprocess.check_output([jdk / 'java', '-Xmx1g', '-Dfile.encoding=UTF-8', '-cp', str(classes) + os.pathsep + cp.read_text(),
                                                   'local.hex.bench.SwipeReplay', MODELS / f'{lang}.hextm', lang, source, words] + outside, text=True)
+            if lang == 'ru':
+                from swipe_paths import Layout
+                layout = Layout('ru')
+                total = eligible = one_key = unmappable = 0
+                with open(HERE / 'held-out/ru.tsv', encoding='utf-8') as refs:
+                    for line in refs:
+                        sentence = line.rstrip('\n').split('\t')[2].lower()
+                        for word in sentence.split():
+                            total += 1
+                            keys = layout.key_sequence(word)
+                            if keys is None:
+                                unmappable += 1
+                            elif len(keys) < 2:
+                                one_key += 1
+                            else:
+                                eligible += 1
+                print(f'Russian corpus sample tokens {total}; eligible multi-key {eligible}; '
+                      f'skipped single-key {one_key}; unmappable {unmappable}; not swiped {one_key + unmappable}')
             (args.out / f'{lang}-{args.noise}{"-device" if args.device else ""}.txt').write_text(report)
             print(report, flush=True)
 

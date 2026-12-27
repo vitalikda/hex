@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
+import java.text.Normalizer
 import java.util.concurrent.Executor
 import ly.anoma.hex.speech.DictationEdit
 import ly.anoma.hex.speech.DictationEdits
@@ -260,6 +261,7 @@ internal class KeyboardEngine(
     @JvmOverloads
     fun startInput(attribute: EditorInfo, keepState: Boolean = false) {
         editorGeneration++
+        cancelSwipe()
         shiftTapRange = null
         if (keepState) {
             editor = attribute
@@ -296,9 +298,12 @@ internal class KeyboardEngine(
         val newRange = EditorRange.between(newSelStart, newSelEnd)
         if (selectionCapitalization.selectionUpdate(oldRange, newRange)) return
         if (oldRange != newRange) shiftTapRange = null
+        val moved = selStart != newSelStart || selEnd != newSelEnd
+        val pending = newSelStart == newSelEnd && (newSelStart == expectedCaret || newSelStart in pendingCarets)
         selStart = newSelStart; selEnd = newSelEnd
         dictated?.let { if (!undoable(it)) offerUndo(null) }
         if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
+            if (swiping && moved && !pending) cancelSwipe()
             if (expectedCaret >= 0) {
                 if (newSelStart == expectedCaret && newSelEnd == expectedCaret) {
                     pendingCarets.clear()
@@ -592,6 +597,7 @@ internal class KeyboardEngine(
     private fun forgetSwipe() { swiped = null; takenBack = null }
     private fun cancelChip() { pendingChip?.let { main?.removeCallbacks(it) }; pendingChip = null }
     fun layoutChanged() {
+        cancelSwipe()
         adaptive?.forget(); clearSpaces(); forgetSwipe(); toldSwipe = false
         configureTyping()
     }
@@ -913,8 +919,8 @@ internal class KeyboardEngine(
      * inside a word); and a word being typed with a letter after the cursor (Gmail's Smart Compose text)
      * goes in with its space before that text rather than a tap that does nothing. */
     fun pickSuggestion(text: String) {
-        val w = word ?: return
         if (pickSwiped(text)) return
+        val w = word ?: return
         edited()
         if (secure || (symbols && w.token.isEmpty())) return
         val old = w.token
@@ -1324,6 +1330,7 @@ internal class KeyboardEngine(
     /** The editor or the keyboard went away: forget the word, never carry it to the next field. */
     fun leave() {
         editorGeneration++
+        cancelSwipe()
         tracker.finish(); main?.removeCallbacks(checkDictation)
         adaptive?.forget(); adaptive?.save()
         shift.reset()
@@ -1457,15 +1464,21 @@ internal class KeyboardEngine(
     // MARK: Swipe typing (Keyboard › Swipe typing; SwipeTyping.kt and KeyPlaneView)
 
     /** What a swipe here is read with: the layout's reader and the word before. */
-    class SwipeContext(val reader: SwipeReader, val previous: String?)
+    class SwipeContext(val reader: SwipeReader, val previous: String?, val generation: Long, val layout: Spoken)
+
+    private var russianReader: SwipeReader? = null
+    private var russianLoadFailed = false
+    private val russianSwipe get() = layoutLanguage() == Spoken.Russian && feedback.russianSwipe && wordField
+    fun swipeCurrent(context: SwipeContext) = swiping && context.generation == editorGeneration &&
+        context.layout == layoutLanguage() && swipes
 
     /** Whether a letter touch may become a swipe now: the setting on, on the letters page of a word field
      * (not a password, email address or number, where Hex reads no words), with its typing model loaded and not
      * English's list standing in for a language without one. */
-    val swipes get() = emojiQuery == null && feedback.swipe && !secure && word?.standIn == false && !symbols && pad == null && target.connected
+    val swipes get() = emojiQuery == null && feedback.swipe && !secure && (word?.standIn == false || russianSwipe) && !symbols && pad == null && target.connected
     /** Where [swipes] would be but English's list only stands in for the dictation language's words, or the layout has
      * no model yet: a swipe types nothing, as before, and the strip says so ([swipeUnavailable]). */
-    val swipeUnreadable get() = emojiQuery == null && feedback.swipe && !secure && (word?.standIn == true || (wordField && literalLayout)) &&
+    val swipeUnreadable get() = emojiQuery == null && feedback.swipe && !secure && (word?.standIn == true || (wordField && literalLayout && !russianSwipe)) &&
         !symbols && pad == null && target.connected
     /** The layout has keys but no typing model yet (Русский): no word is read, so taps type as tapped. */
     private var literalLayout = false
@@ -1476,15 +1489,33 @@ internal class KeyboardEngine(
             if (swipeUnreadable && !toldSwipe) { toldSwipe = true; swipeUnavailable() }
             return null
         }
-        val w = word ?: return null
+        val russian = russianSwipe
+        val reader = if (russian) {
+            if (russianLoadFailed) {
+                if (!toldSwipe) { toldSwipe = true; swipeUnavailable() }
+                return null
+            }
+            try {
+                val loaded = russianReader ?: loadDecoder("ru").also { require(it.model.language == "ru") }.swipe
+                loaded.prepare(feedback.suggestSwearWords)
+                russianReader = loaded
+                loaded
+            } catch (_: Exception) {
+                russianLoadFailed = true
+                if (!toldSwipe) { toldSwipe = true; swipeUnavailable() }
+                return null
+            }
+        } else word?.decoder?.swipe ?: return null
         // A word delete took back stays remembered for this swipe; anything else ends the Undo dictation offer.
         if (dictated != null) offerUndo(null)
         continuation.clear(); cancelChip(); forgetSwipe(); adaptive?.forget()
-        val reader = w.decoder.swipe.also { it.prepare(feedback.suggestSwearWords) }
+        if (!russian) reader.prepare(feedback.suggestSwearWords)
         swiping = true
         showStrip(emptyList())
-        val b = before()
-        return SwipeContext(reader, TypingWord.previousWord(if (SwipeText.needsSpace(b)) "$b " else b).takeIf { it.isNotEmpty() })
+        val before = before()
+        val context = if (russian) Normalizer.normalize(before, Normalizer.Form.NFC) else before
+        val previous = TypingWord.previousWord(context).takeIf { it.isNotEmpty() }
+        return SwipeContext(reader, previous, editorGeneration, layoutLanguage())
     }
 
     /** The swipe under way reads as [readings] so far, best first: the strip shows the first, as it would go in. */
@@ -1503,7 +1534,7 @@ internal class KeyboardEngine(
         if (!swiping) return
         swiping = false
         val w = word
-        if (!target.connected || w == null || readings.isEmpty()) { showStrip(emptyList()); return }
+        if (!target.connected || !swipes || readings.isEmpty()) { showStrip(emptyList()); return }
         val b = before()
         val ordered = retries.typing(readings, b)
         val space = SwipeText.needsSpace(b)
@@ -1549,9 +1580,9 @@ internal class KeyboardEngine(
 
     /** The strip's other readings after a swipe, cased as its word is; a reading that is one of your shortcuts shows
      * as its phrase (the swiped word's first), which space never puts in. */
-    private fun swipeAlternatives(w: TypingWord, readings: List<String>, capital: Boolean, beforeText: String): List<String> {
+    private fun swipeAlternatives(w: TypingWord?, readings: List<String>, capital: Boolean, beforeText: String): List<String> {
         val out = ArrayList<String>(3)
-        fun phrase(reading: String) = w.decoder.personal?.shortcut(
+        fun phrase(reading: String) = w?.decoder?.personal?.shortcut(
             if (capital) reading.replaceFirstChar { it.uppercase(java.util.Locale.ROOT) } else reading)
         phrase(readings.first())?.let(out::add)
         for (r in readings.drop(1)) {

@@ -282,6 +282,8 @@
     <string name="compact_german_detail">Немецкая QWERTZ без клавиш ü, ö и ä; удерживайте a, o или u, чтобы их ввести</string>
     <string name="hungarian_qwerty">Венгерская раскладка QWERTY</string>
     <string name="hungarian_qwerty_detail">Венгерский на QWERTY вместо QWERTZ, с той же диакритикой при удержании</string>
+    <string name="russian_swipe">Непрерывный ввод на русском</string>
+    <string name="russian_swipe_detail">Проводите пальцем по буквам на русской раскладке, чтобы набирать слова</string>
     <string name="arabic_layout">Арабская раскладка</string>
     <string name="arabic_layout_detail">Добавляет العربية в Клавиатура › Раскладка клавиатуры, с арабскими клавишами Apple; буквы вводятся как нажаты (модели ввода пока нет)</string>
     <string name="korean_layout">Корейская раскладка</string>

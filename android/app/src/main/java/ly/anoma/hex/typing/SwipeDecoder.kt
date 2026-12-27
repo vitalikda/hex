@@ -306,7 +306,8 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
             for (code in 1..model.alphabet) {
                 if (code == model.apostrophe) { firstKey[code] = SKIP; continue }
                 val c = model.character(code)
-                val own = index[c] ?: index[model.character(model.bases[code])]
+                val own = index[c] ?: if (model.language == "ru") index[russianSwipeKey(c)]
+                    else index[model.character(model.bases[code])]
                 val keysOf = if (own != null) listOf(own) else spelled(c).map { index[it] ?: -1 }
                 if (keysOf.isEmpty() || keysOf.any { it < 0 }) continue
                 firstKey[code] = keysOf[0]
@@ -661,4 +662,11 @@ internal class SwipeReader(private val spatial: SpatialDecoder) {
         /** English contractions the tap decoder fixes or offers (iPhone's `AutocorrectEngine.englishContractions`). */
         val contractions: List<String> = (englishFixes.values.filter { '\'' in it } + TypingWord.suggestOnly.values).distinct().sorted()
     }
+}
+
+/** Russian swipe geometry keeps й distinct and reaches hidden letters through their visible keys. */
+internal fun russianSwipeKey(c: Char): Char = when (c.lowercaseChar()) {
+    'ё' -> 'е'
+    'ъ' -> 'ь'
+    else -> c.lowercaseChar()
 }

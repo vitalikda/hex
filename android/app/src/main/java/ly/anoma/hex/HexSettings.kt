@@ -233,6 +233,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val swiftKeyLayout = remember(revision) { typing.swiftKeyLayout }
     val compactGerman = remember(revision) { typing.compactGerman }
     val hungarianQwerty = remember(revision) { typing.hungarianQwerty }
+    val russianSwipe = remember(revision) { typing.russianSwipe }
     val arabicLayout = remember(revision) { typing.arabicLayout }
     val koreanLayout = remember(revision) { typing.koreanLayout }
     val learnWords = remember(revision) { typing.learnWords }
@@ -543,6 +544,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Rule()
                                 Toggle(stringResource(R.string.hide_idle_actions), stringResource(R.string.hide_idle_actions_detail),
                                     hideIdleActions, noteLines = Int.MAX_VALUE) { typing.hideIdleActions = it }
+                                Rule()
+                                Toggle(stringResource(R.string.russian_swipe), stringResource(R.string.russian_swipe_detail),
+                                    russianSwipe, noteLines = Int.MAX_VALUE) { typing.russianSwipe = it }
                             }
                             Label(stringResource(R.string.labs_dictation), muted = true, size = 14,
                                 mod = Modifier.padding(start = 16.dp))
@@ -757,6 +761,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Rule()
                                 Toggle(stringResource(R.string.hungarian_qwerty), stringResource(R.string.hungarian_qwerty_detail),
                                     hungarianQwerty) { typing.hungarianQwerty = it }
+                                Rule()
                                 // Labs › Keyboard › Arabic layout: off, العربية is not listed in Keyboard › Keyboard layout,
                                 // and a layout chosen before is kept until the lab is on again.
                                 Toggle(stringResource(R.string.arabic_layout), stringResource(R.string.arabic_layout_detail),

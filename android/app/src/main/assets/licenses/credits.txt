@@ -83,3 +83,17 @@ probabilities into HXTM v3. The capitalization list is the share of
 each word the Brazilian counts write with a capital first letter. The validity list holds Brazil's
 spellings outside the model and Portugal's own spellings from the Portuguese counts, each word's
 count quantized to a cost. Hex's own chat words (such as vc, pra and tá) were written for Hex.
+
+Russian keyboard swipe model (ru.hextm): Russian surface-word and adjacent word-pair counts
+computed from Tatoeba's Russian detailed sentence export, snapshot fetched 2026-12-26
+(SHA-256 cfdecc586e863919f49cbcb641e7a34a8b7943fe5403767130be37a58464deca), under the
+Creative Commons Attribution 2.0 France license: https://creativecommons.org/licenses/by/2.0/fr/
+Tatoeba project and sentence export: https://tatoeba.org/ and
+https://downloads.tatoeba.org/exports/per_language/rus/rus_sentences_detailed.tsv.bz2
+The model uses 90% of sentences by numeric sentence ID modulo 10; the remaining split is
+excluded before vocabulary and pair counts. Words are NFC-normalized and lowercased; only
+surface tokens made entirely of the Russian alphabet are counted. Adjacent pairs are counted
+only when both neighboring whitespace tokens pass that filter. Counts are quantized into HXTM
+v3. Individual held-out benchmark sentence IDs, contributors, and references are recorded in
+android/benchmark/typing/held-out/ru.tsv. No source sentences or corpus caches ship in the APK.
+Full licence: cc-by-2.0-fr.txt.

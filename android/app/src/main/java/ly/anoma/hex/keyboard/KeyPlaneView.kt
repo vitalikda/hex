@@ -28,14 +28,17 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.children
 import androidx.emoji2.emojipicker.EmojiPickerView
+import java.text.Normalizer
 import ly.anoma.hex.R
 import ly.anoma.hex.speech.DictationLanguage
 import ly.anoma.hex.speech.LetterCase
+import ly.anoma.hex.speech.Spoken
 import ly.anoma.hex.typing.KeyGrid
 import ly.anoma.hex.typing.KeyPoint
 import ly.anoma.hex.typing.KeyRect
 import ly.anoma.hex.typing.TouchPlane
 import ly.anoma.hex.typing.TypingWord
+import ly.anoma.hex.typing.russianSwipeKey
 import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
 
@@ -1278,7 +1281,11 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             trail.begin(List(st.count) { floatArrayOf(st.xs[it].toFloat(), (st.ys[it] + rows.top).toFloat()) })
             preview.next()
         }
-        swipe?.let { s -> preview.schedule(st, s.reader, grid, s.previous) { words -> if (swipe === s) ime.engine.swipePreview(words) } }
+        swipe?.takeIf(ime.engine::swipeCurrent)?.let { s ->
+            preview.schedule(st, s.reader, grid, s.previous) { words ->
+                if (swipe === s && ime.engine.swipeCurrent(s)) ime.engine.swipePreview(words)
+            }
+        }
         return true
     }
 
@@ -1287,6 +1294,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         val st = stroke; val s = swipe; val key = strokeKey
         forgetStroke(); preview.next(); trail.fade()
         if (st == null || s == null) return
+        if (!ime.engine.swipeCurrent(s)) { ime.engine.cancelSwipe(); return }
         val grid = geometry() ?: run { ime.engine.cancelSwipe(); return }
         val readings = s.reader.ranked(s.reader.decode(st.xs, st.ys, st.ts, st.count, grid, s.previous, 8).candidates)
         val letter = key?.let { slidTap(st, it, grid) }
@@ -1318,8 +1326,11 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     }
     /** Whether [word] begins and ends on [letter]'s key ("lol" on l): a word a swipe that comes back to its key can mean. */
     private fun startsAndEnds(word: String, letter: Char): Boolean {
-        fun base(c: Char) = java.text.Normalizer.normalize(c.lowercaseChar().toString(), java.text.Normalizer.Form.NFD).first()
-        return word.length > 1 && base(word.first()) == letter && base(word.last()) == letter
+        val russian = ime.layoutLanguage == Spoken.Russian
+        fun base(c: Char) = if (russian) russianSwipeKey(c)
+            else Normalizer.normalize(c.lowercaseChar().toString(), Normalizer.Form.NFD).first()
+        val normalized = if (russian) Normalizer.normalize(word, Normalizer.Form.NFC) else word
+        return normalized.length > 1 && base(normalized.first()) == letter && base(normalized.last()) == letter
     }
 
     override fun dispatchDraw(canvas: Canvas) {

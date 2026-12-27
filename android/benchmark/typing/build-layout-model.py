@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Build German, French, Italian, Bokmål and Portuguese HXTM v3 files with the shared iOS count reader / model writer.
-    python3 build-layout-model.py {de|fr|it|nb|pt} SOURCE_CACHE OUTPUT.hextm
+"""Build German, French, Italian, Bokmål, Portuguese and Russian HXTM v3 files with the shared model writer.
+    python3 build-layout-model.py {de|fr|it|nb|pt|ru} SOURCE_CACHE OUTPUT.hextm
 German, French and Italian: every untagged Google Books v3 shard of the language, 1980–2019,
 spellings from the corpus alone (no second dictionary). French and Italian keep elided forms
 as the books' tokens have them ("c'est", "l'homme", "dell'anno"), the apostrophe only between
@@ -9,11 +9,14 @@ full forms. Portuguese (Brazil): the Leipzig Corpora Collection's news downloads
 given to Brazil or Portugal by its site, and ParlaIbero's Brazilian plenary record, the files
 pt-inputs.tsv pins; spellings from the Brazilian counts alone, less those the 1990 agreement retired
 and plain spellings of a much commoner marked word, plus pt-extra-words.tsv.
+Russian: the pinned Tatoeba Russian detailed export, CC BY 2.0 France. A deterministic sentence-ID partition is held out before
+surface-word and adjacent-pair counts; the source archive remains in SOURCE_CACHE.
 """
 import collections
 import concurrent.futures
 import csv
 import importlib
+import importlib.util
 import hashlib
 import http.client
 import io
@@ -28,6 +31,7 @@ import time
 import tarfile
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
 builder = importlib.import_module("build-typing-model")
 builder.FILES["de"] = ("ger", 8, 181)
 builder.LETTERS["de"] = "abcdefghijklmnopqrstuvwxyzäöüß"
@@ -576,8 +580,17 @@ def portuguese(work, out):
     builder.write_model("pt", vocab, total, pairs, str(out))
 
 
+def russian(work, out):
+    """Build the model from the pinned Tatoeba export."""
+    spec = importlib.util.spec_from_file_location("russian_model_builder", HERE / "build-russian-model.py")
+    adapter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(adapter)
+    archive = adapter.pin_archive(Path(work))
+    adapter.build(archive, Path(out))
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 4 or sys.argv[1] not in ("de", "fr", "it", "nb", "pt"):
+    if len(sys.argv) != 4 or sys.argv[1] not in ("de", "fr", "it", "nb", "pt", "ru"):
         sys.exit(__doc__)
     lang, work, out = sys.argv[1:]
     if lang in ("de", "fr", "it"):
@@ -586,5 +599,7 @@ if __name__ == "__main__":
             refine(lang, work, out)
     elif lang == "pt":
         portuguese(work, out)
+    elif lang == "ru":
+        russian(Path(work), Path(out))
     else:
         norwegian(Path(work), Path(out))

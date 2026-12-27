@@ -29,10 +29,11 @@ GOLDEN = 0x9E3779B97F4A7C15
 # French's apostrophe key ends row 2: a key, but not a letter.
 ROWS = {"en": ["qwertyuiop", "asdfghjkl", "zxcvbnm"], "it": ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
         "pt": ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
+        "ru": ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"],
         "es": ["qwertyuiop", "asdfghjklñ", "zxcvbnm"], "nb": ["qwertyuiopå", "asdfghjkløæ", "zxcvbnm"],
         "de": ["qwertzuiopü", "asdfghjklöä", "yxcvbnm"], "fr": ["azertyuiop", "qsdfghjklm", "wxcvbn'"]}
 # Added to seed * 7919 for the sentence loop (en and es as the Swift bench has them).
-SEED_OFFSET = {"en": 0, "es": 17, "de": 29, "nb": 31, "fr": 37, "it": 41, "pt": 43}
+SEED_OFFSET = {"en": 0, "es": 17, "de": 29, "nb": 31, "fr": 37, "it": 41, "pt": 43, "ru": 47}
 # Letters with neither a key nor a base letter's key, swiped as these keys.
 SPELLED = {"ß": "s", "œ": "oe", "æ": "ae"}
 
@@ -108,8 +109,14 @@ class Layout:
         for ch in word:
             if ch == "'" or unicodedata.combining(ch):
                 continue
-            base = unicodedata.normalize("NFD", ch)[0]
-            keys = ch if ch in self.centres else base if base in self.centres else SPELLED.get(ch)
+            if self.rows[0] == "йцукенгшщзх":
+                # Russian projection is deliberately separate from lexical equality and the
+                # generic accent base rule: ё/ъ have no key; й does, and must stay й.
+                projected = {"ё": "е", "ъ": "ь"}.get(ch, ch)
+                keys = projected if projected in self.centres else None
+            else:
+                base = unicodedata.normalize("NFD", ch)[0]
+                keys = ch if ch in self.centres else base if base in self.centres else SPELLED.get(ch)
             if keys is None or any(k not in self.centres for k in keys):
                 return None
             for k in keys:
@@ -319,14 +326,19 @@ def main():
                     pts, ts = swipe(seq, math.exp(rng.gaussian() * noise["sloppiness"]), rng)
                     f.write(f"{i}\t{r}\t{w}\t\t{points_text(layout, pts, ts)}\n")
             return
-        with gzip.open(os.path.join(HERE, "held-out", f"{a.lang}.tsv.gz"), "rt", encoding="utf-8") as src:
-            sentences = [line.rstrip("\n").split("\t")[2].lower() for line in src]
+        held_path = os.path.join(HERE, "held-out", f"{a.lang}.tsv.gz")
+        if a.lang == "ru" and not os.path.exists(held_path):
+            held_path = os.path.join(HERE, "held-out", "ru.tsv")
+        opener = gzip.open if held_path.endswith(".gz") else open
+        with opener(held_path, "rt", encoding="utf-8") as src:
+            sentences = [line.rstrip("\n").split("\t")[2] for line in src]
         rng = SplitMix64((a.seed * 7919 + SEED_OFFSET[a.lang]) & MASK)
         for n, sentence in enumerate(sentences[:a.limit]):
             words = [w for w in sentence.split(" ") if w]  # as Swift's split: no empty words
             sloppiness = math.exp(rng.gaussian() * noise["sloppiness"])
             previous = ""
-            for position, w in enumerate(words):
+            for position, original in enumerate(words):
+                w = original.lower()
                 counts["words"] += 1
                 seq = layout.key_sequence(w)
                 if seq is None or len(seq) < 2:
@@ -334,7 +346,8 @@ def main():
                 else:
                     counts["swiped"] += 1
                     pts, ts = swipe(seq, sloppiness, rng)
-                    f.write(f"{n}\t{position}\t{w}\t{previous}\t{points_text(layout, pts, ts)}\n")
+                    proper = f"\t{position > 0 and original[:1].isupper()}" if a.lang == "ru" else ""
+                    f.write(f"{n}\t{position}\t{w}\t{previous}\t{points_text(layout, pts, ts)}{proper}\n")
                 previous = w
     print(" ".join(f"{k} {v}" for k, v in counts.items()), file=sys.stderr)
 

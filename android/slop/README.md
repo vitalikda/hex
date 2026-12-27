@@ -58,3 +58,6 @@ Recheck each brief against current upstream code before implementing it.
 | Hands-free slide from the Hex key | [./slop-hands-free-slide.md](./slop-hands-free-slide.md) |
 | Enter-hold quick actions | [./slop-enter-hold-quick-actions.md](./slop-enter-hold-quick-actions.md) |
 | Hide the top strip | [./slop-hide-top-actions.md](./slop-hide-top-actions.md) |
+| Russian swipe typing | [Implementation and pilot checks](./slop-russian-swipe-typing.md) |
+
+Russian swipe typing is an off-by-default entry in **Settings › Labs › Fork features**. It loads its bundled Russian model only for eligible swipes and uses the existing swipe insertion and suggestion strip. The implementation brief records the Tatoeba corpus choice, the Cyrillic key mapping, and the APK asset and checksum requirements. Use fresh emulator storage if a saved image boots with its user locked. The tap benchmark's German, Italian, and Bokmål threshold failures also reproduce on the base revision.

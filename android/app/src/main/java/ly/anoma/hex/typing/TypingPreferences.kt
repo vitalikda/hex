@@ -152,6 +152,11 @@ internal class TypingPreferences(
      * someone who turned it on keeps the trackpad. The choice below has its row now. */
     private val legacyHoldSpaceCursor: Boolean
         get() = prefs.getBoolean(SPACE_HOLD_CURSOR, false)
+    /** Labs › Fork features › Russian swipe typing, off by default. */
+    var russianSwipe: Boolean
+        get() = portableBoolean(RUSSIAN_SWIPE, false)
+        set(value) { portableEdit(RUSSIAN_SWIPE) { it.putBoolean(RUSSIAN_SWIPE, value) } }
+
     /** Labs › Keyboard › Arabic layout: العربية's keys join Keyboard › Keyboard layout (Arabic types as tapped, with
      * no typing model, as Русский does). Off by default; the chosen layout is kept while it is off. */
     var arabicLayout: Boolean
@@ -467,6 +472,7 @@ internal class TypingPreferences(
         const val QUICK_LAYOUT_SWIPE = "quickLayoutSwipe"
         const val QUICK_LAYOUTS = "quickLayouts"
         const val ACTIVE_QUICK_LAYOUT = "activeQuickLayout"
+        const val RUSSIAN_SWIPE = "russianSwipe"
         const val ARABIC_LAYOUT = "arabicLayout"
         const val KOREAN_LAYOUT = "koreanLayout"
         const val LEARN_WORDS = "learnWords"

@@ -10,6 +10,16 @@ class NeverSuggestTest {
         return TypingWord(SpatialDecoder(TypingModel.file(file, language)), spatial)
     }
 
+    @Test fun russianOffensiveSpellingsFollowTheSwipeSuggestionPolicy() {
+        val list = word("ru").decoder.model.neverSuggest
+        assertTrue(list.blocks("хуй", swears = false, previous = -1))
+        assertFalse(list.blocks("хуй", swears = true, previous = -1))
+        for (swears in listOf(false, true)) {
+            assertTrue(list.blocks("пидор", swears, previous = -1))
+            assertFalse(list.blocks("гей", swears, previous = -1))
+        }
+    }
+
     private val grid = KeyGrid(buildMap {
         for ((row, letters) in listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").withIndex())
             for ((i, c) in letters.withIndex()) put(c, KeyPoint(201 + (i - (letters.length - 1) / 2.0) * 39.5, 66.5 + 56 * row))

@@ -12,6 +12,8 @@ import ly.anoma.hex.typing.TypingModel
 import ly.anoma.hex.typing.TypingPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -102,16 +104,27 @@ class HardwareTypingTest {
     }
 
     private class Harness(inputType: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
-                          initial: String = "", cursor: Int = initial.length) {
-        var layout = Spoken.English
+                          initial: String = "", cursor: Int = initial.length, initialLayout: Spoken = Spoken.English,
+                          private val failRussianModel: Boolean = false) {
+        var layout = initialLayout
         val editor = ComposingEditor(initial, cursor)
         val surface = RecordingSurface()
+        val preferences = TypingPreferences(MemoryTypingPreferences())
+        var russianLoads = 0
+        var swipeNotices = 0
         val engine = KeyboardEngine(
             target = editor,
-            feedback = TypingPreferences(MemoryTypingPreferences()),
+            feedback = preferences,
             layoutLanguage = { layout },
             typingLanguage = { typingLayout(layout, DictationLanguage.English)?.layoutCode },
-            loadDecoder = { code -> SpatialDecoder(if (code == "en") model else TypingModel.file(File("src/main/assets/typing/$code.hextm"), code)) },
+            loadDecoder = { code ->
+                if (code == "ru") {
+                    russianLoads++
+                    if (failRussianModel) throw java.io.IOException("Missing test asset")
+                }
+                SpatialDecoder(if (code == "en") model else TypingModel.file(File("src/main/assets/typing/$code.hextm"), code))
+            },
+            swipeUnavailable = { swipeNotices++ },
             clock = { 1_000L },
             main = null,
         ).also {
@@ -126,6 +139,90 @@ class HardwareTypingTest {
         }
 
         fun type(word: String) { for (c in word) assertTrue("$c", engine.hardwareLetter(c.toString())) }
+    }
+
+    @Test fun russianSwipeOffersAlternativesWithoutStartingTapTyping() {
+        val h = Harness(inputType = InputType.TYPE_CLASS_TEXT, initial = "Привет", initialLayout = Spoken.Russian)
+        assertFalse(h.preferences.russianSwipe)
+        assertNull(h.engine.beginSwipe())
+        assertEquals(1, h.swipeNotices)
+        h.preferences.russianSwipe = true
+        assertTrue(h.engine.swipes)
+        assertEquals(0, h.russianLoads)
+        val swipe = checkNotNull(h.engine.beginSwipe())
+        assertEquals("привет", swipe.previous)
+        h.engine.swipePreview(listOf("все"))
+        assertTrue(h.surface.lastShown.any { it?.text == "все" })
+        h.engine.endSwipe(listOf("все", "всё"))
+        assertEquals("Привет все", h.editor.text.toString())
+        h.engine.pickSuggestion("всё")
+        assertEquals("Привет всё", h.editor.text.toString())
+        h.engine.delete()
+        assertEquals("Привет ", h.editor.text.toString())
+        h.engine.pickSuggestion("всё")
+        assertEquals("Привет всё", h.editor.text.toString())
+        h.engine.type("ё")
+        assertEquals("Привет всё ё", h.editor.text.toString())
+        assertTrue(h.surface.lastShown.all { it == null })
+        assertFalse(h.engine.hardwareTyping)
+        assertEquals(1, h.russianLoads)
+    }
+
+    @Test fun russianSwipeHonorsProtectedFieldsAndRemembersModelFailure() {
+        for (input in listOf(InputType.TYPE_NULL, InputType.TYPE_CLASS_NUMBER,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)) {
+            val h = Harness(inputType = input, initialLayout = Spoken.Russian)
+            h.preferences.russianSwipe = true
+            assertNull(h.engine.beginSwipe())
+            assertEquals(0, h.russianLoads)
+            assertEquals(0, h.swipeNotices)
+        }
+        val h = Harness(initialLayout = Spoken.Russian, failRussianModel = true)
+        h.preferences.russianSwipe = true
+        h.preferences.swipe = false
+        assertNull(h.engine.beginSwipe())
+        assertEquals(0, h.russianLoads)
+        h.preferences.swipe = true
+        repeat(2) { assertNull(h.engine.beginSwipe()) }
+        assertEquals(1, h.russianLoads)
+        assertEquals(1, h.swipeNotices)
+        h.engine.type("я")
+        assertEquals("я", h.editor.text.toString())
+    }
+
+    @Test fun russianSwipeCannotCommitAcrossLayoutOrEditorChanges() {
+        val h = Harness(initialLayout = Spoken.Russian)
+        h.preferences.russianSwipe = true
+        val swipe = checkNotNull(h.engine.beginSwipe())
+        h.layout = Spoken.English
+        h.engine.layoutChanged()
+        assertFalse(h.engine.swipeCurrent(swipe))
+        h.engine.endSwipe(listOf("привет"))
+        assertEquals("", h.editor.text.toString())
+
+        h.layout = Spoken.Russian
+        h.engine.layoutChanged()
+        val next = checkNotNull(h.engine.beginSwipe())
+        h.engine.startInput(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT })
+        assertFalse(h.engine.swipeCurrent(next))
+        h.engine.endSwipe(listOf("привет"))
+        assertEquals("", h.editor.text.toString())
+        assertNotNull(h.engine.beginSwipe())
+    }
+
+    @Test fun russianSwipeIgnoresAnEditorEchoButStopsAtACursorMove() {
+        val h = Harness(initial = "Твои\u0306", initialLayout = Spoken.Russian)
+        h.preferences.russianSwipe = true
+        val swipe = checkNotNull(h.engine.beginSwipe())
+        assertEquals("твой", swipe.previous)
+        h.engine.updateSelection(0, 0, h.editor.cursorStart, h.editor.cursorEnd)
+        assertTrue(h.engine.swipeCurrent(swipe))
+        h.editor.setSelection(0, 0)
+        h.engine.updateSelection(5, 5, 0, 0)
+        assertFalse(h.engine.swipeCurrent(swipe))
+        h.engine.endSwipe(listOf("друг"))
+        assertEquals("Твои\u0306", h.editor.text.toString())
     }
 
     @Test fun switchingLayoutFinishesTheOldWordAndUpdatesKeysAndModel() {

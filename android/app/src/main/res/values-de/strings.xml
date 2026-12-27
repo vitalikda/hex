@@ -278,6 +278,8 @@
     <string name="hungarian_qwerty">Ungarisches QWERTY-Layout</string>
     <string name="hungarian_qwerty_detail">Ungarisch auf QWERTY statt QWERTZ, mit denselben gehaltenen Akzenten</string>
     <string name="arabic_layout">Arabisches Layout</string>
+    <string name="russian_swipe">Wischen zum Schreiben auf Russisch</string>
+    <string name="russian_swipe_detail">Wische auf der russischen Tastatur über die Buchstaben eines Wortes</string>
     <string name="arabic_layout_detail">Fügt العربية zu Tastatur › Tastaturlayout hinzu, mit den arabischen Tasten von Apple; Buchstaben werden getippt wie angetippt (noch kein Tippmodell)</string>
     <string name="korean_layout">Koreanisches Layout</string>
     <string name="korean_layout_detail">Fügt 한국어 zu Tastatur › Tastaturlayout hinzu, mit den 두벌식-Tasten; Jamo werden beim Tippen zu Silben verbunden (noch kein Tippmodell)</string>

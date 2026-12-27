@@ -1,6 +1,10 @@
 package ly.anoma.hex.typing
 
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,5 +19,24 @@ class TypingAssetsTest {
         assertTrue(mapped.isNotEmpty())
         for (name in mapped) assertTrue("$name would be compressed; add its extension to noCompress",
             name.substringAfterLast('.') in stored)
+    }
+
+    @Test fun russianModelHasTheExpectedHeaderAlphabetAndSurfaceForms() {
+        val asset = File("src/main/assets/typing/ru.hextm")
+        assertTrue("Russian model asset is missing", asset.isFile)
+        val header = ByteBuffer.wrap(asset.inputStream().use { it.readNBytes(28) }).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(0x4d545848, header.int) // HXTM, little-endian
+        assertEquals(3, header.int)
+        header.int // words
+        header.int // pairs
+        header.int // code blob bytes
+        assertEquals(33, header.int) // Russian letters remain distinct, including ё and ъ
+        assertEquals("ru", String(byteArrayOf(header.get(), header.get()), Charsets.US_ASCII))
+
+        val model = TypingModel.file(asset, "ru")
+        for (letter in "абвгдеёжзийклмнопрстуфхцчшщъыьэюя")
+            assertNotEquals("missing Russian letter code $letter", 0, model.code(letter))
+        for (word in listOf("привет", "съезд", "мой", "все", "всё", "ёлка", "книга", "книгу", "книгой"))
+            assertTrue("sample word missing: $word", model.index(word) >= 0)
     }
 }

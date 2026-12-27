@@ -48,6 +48,7 @@ internal object PreferenceTransfer {
             it.quickLayouts.map(Spoken::layoutCode)
         },
         typing(TypingPreferences.QUICK_LAYOUT_SWIPE, R.string.space_swipe_layouts) { it.quickLayoutSwipe },
+        typing(TypingPreferences.RUSSIAN_SWIPE, R.string.russian_swipe) { it.russianSwipe },
         typing(TypingPreferences.ARABIC_LAYOUT, R.string.arabic_layout) { it.arabicLayout },
         typing(TypingPreferences.KOREAN_LAYOUT, R.string.korean_layout) { it.koreanLayout },
         typing(TypingPreferences.HEIGHT, R.string.settings_keyboard_height,
